@@ -2,7 +2,7 @@
 
 ## Regras de negócio
 
-**Versão 1.0 — temporada de 2027**
+**Versão 1.1 — temporada de 2027, revisada por QA e PO**
 
 Este documento consolida as regras acordadas para o gerenciamento do futebol society semanal do grupo. Os parâmetros técnicos de calibração que dependem dos dados coletados constam na seção final.
 
@@ -10,7 +10,7 @@ Este documento consolida as regras acordadas para o gerenciamento do futebol soc
 
 O sistema deverá registrar a composição das equipes, os resultados e o desempenho dos jogadores ao longo das temporadas. A partir desse histórico, deverá sugerir equipes equilibradas para cada partida e apresentar estatísticas individuais, coletivas e rankings de troféus simbólicos.
 
-- O grupo joga futebol society 5 × 5, normalmente uma partida de uma hora às terças-feiras.
+- O grupo joga futebol society, normalmente uma partida de uma hora às terças-feiras no formato 5 × 5. Em situações excepcionais, poderá jogar 4 × 4 ou deixar de realizar a partida da semana.
 - Geralmente participam dez jogadores. Eventualmente há reservas ou convidados.
 - A lista de confirmação é organizada pelo WhatsApp e será transferida para o sistema pelo administrador.
 - O sistema deverá permitir que a escalação efetiva seja decidida e ajustada pelo grupo.
@@ -32,6 +32,9 @@ O sistema deverá registrar a composição das equipes, os resultados e o desemp
 
 Cada jogador do grupo, convidado ou goleiro de aluguel deverá possuir um cadastro individual reutilizável nas partidas futuras.
 
+- O cadastro terá uma identificação interna única. O administrador poderá distinguir homônimos e consultar jogadores existentes antes de cadastrar convidados.
+- Um jogador que deixar de frequentar o grupo poderá ser inativado e reativado quando retornar. A inativação conserva o histórico e o rating; registros vinculados a partidas deverão ser preservados.
+
 | Informação | Regra |
 |---|---|
 | Nome | Obrigatório. |
@@ -48,15 +51,19 @@ A condição de goleiro de aluguel deve poder ser registrada na escalação de c
 
 ## 4. Temporadas e partidas
 
-- Cada partida pertence a uma temporada anual, determinada pelo ano de sua data.
+- Cada partida pertence a uma temporada anual, determinada pelo ano da data local em que será realizada.
 - Cada temporada se encerra em 31 de dezembro.
 - A temporada inicial será 2027. O histórico de temporadas anteriores deverá continuar disponível quando uma nova começar.
 - Os rankings e as estatísticas anuais serão reiniciados a cada temporada. O rating individual continuará a evoluir a partir do valor com que o atleta encerrou a temporada anterior, permitindo utilizar o sorteio inteligente desde a primeira partida do novo ano, após a calibração inicial do sistema.
-- Cada encontro semanal corresponde, em princípio, a uma partida de aproximadamente 60 minutos, com duas equipes.
+- Cada encontro realizado corresponde, em princípio, a uma partida de aproximadamente 60 minutos, com duas equipes. A realização de partidas semanais dependerá da disponibilidade do grupo e do local.
 - O administrador deverá poder cadastrar partidas em outras datas caso o grupo excepcionalmente altere o dia do futebol.
-- Cada partida deverá conter data, participantes, equipes, reservas, configuração dos goleiros, placar e registros individuais.
-- Uma partida poderá estar em preparação, com escalação confirmada, ou finalizada. Somente partidas finalizadas alimentarão os rankings e ratings de desempenho.
-- A escalação confirmada deverá refletir os atletas que efetivamente jogaram. Ausências e participantes que ficaram na reserva durante toda a partida deverão ser tratados conforme a participação real.
+- Cada partida deverá conter data, formato de jogo (5 × 5 ou 4 × 4), participantes, equipes, reservas, configuração dos goleiros, placar e registros individuais.
+- Uma partida poderá estar em preparação, com escalação confirmada, finalizada ou cancelada. A preparação permite registrar dados incompletos. A confirmação divulga a escalação planejada e a finalização registra os dados efetivamente realizados e validados. Somente partidas efetivamente realizadas e finalizadas alimentarão os rankings e ratings de desempenho.
+- Semanas em que o futebol não ocorrer poderão ser deixadas sem partida ou registradas como canceladas, com motivo opcional (feriado, falta de jogadores, indisponibilidade da quadra ou outro). Uma partida agendada também poderá ser remarcada para outra data.
+- Cancelamentos e semanas sem futebol ficam fora das contagens de participações, resultados, gols, assistências, sequências, ratings, elegibilidade dos troféus e amostra de calibração. Uma remarcação preservará o registro original, passará a pertencer à temporada da nova data e contará somente uma vez, após a realização e finalização da partida.
+- O site público deverá refletir eventuais cancelamentos ou alterações de datas de partidas cuja escalação já tenha sido divulgada.
+- A escalação confirmada deverá representar a composição planejada. Ao finalizar uma partida, o administrador registrará a composição e o formato efetivos, distinguindo-os da escalação divulgada. Ausências e participantes que ficaram fora de quadra durante toda a partida ficam sem participação esportiva. Se o formato escolhido inicialmente mudar (por exemplo, de 5 × 5 para 4 × 4), o histórico do resultado deverá utilizar o formato efetivo.
+- Será possível lançar retroativamente uma partida realizada, mesmo quando a escalação não tiver sido preparada previamente no sistema.
 
 ## 5. Lista semanal e escalação
 
@@ -64,19 +71,24 @@ O administrador selecionará no cadastro os nomes confirmados pelo WhatsApp. Ser
 
 ### 5.1. Composição das equipes
 
-- A formação padrão é de cinco jogadores simultaneamente em cada equipe, incluindo o goleiro.
+- A formação padrão é 5 × 5, com cinco jogadores simultaneamente por equipe, incluindo o goleiro. O administrador poderá selecionar o formato 4 × 4, que possui quatro jogadores simultaneamente por equipe, incluindo o goleiro.
 - A composição da partida poderá incluir jogadores adicionais vinculados a uma das duas equipes, os quais participarão do rodízio durante a partida.
+- O total de vagas simultâneas, a quantidade de jogadores em rodízio e a apresentação da quadra deverão acompanhar o formato selecionado.
+- Uma escalação poderá ser salva incompleta em preparação. Para confirmar uma formação, cada equipe deverá ter pelo menos a quantidade de jogadores do formato escolhido e a configuração do goleiro definida. Com oito ou nove atletas disponíveis, o formato 4 × 4 permite uma partida válida. Nove ou onze atletas poderão ser distribuídos com uma pessoa adicional em rodízio de um dos times.
+- Os jogadores selecionados devem ser identificados sem duplicidade e atribuídos a uma única equipe na composição planejada. Quando os participantes forem insuficientes, o administrador poderá alterar o formato, complementar a lista, remarcar ou cancelar a partida.
 - A escalação deverá ser apresentada visualmente na quadra, com nomes, posições quando informadas, jogadores em rodízio e ratings das equipes.
-- Por padrão, um jogador ocupará uma única vaga na escalação. Trocas de equipe ocorridas durante a partida poderão ser registradas posteriormente.
+- Trocas de equipe ocorridas durante a partida poderão ser registradas posteriormente na composição efetiva.
 - Será possível montar equipes manualmente desde a primeira partida da temporada.
 
 ### 5.2. Calibração inicial
 
-O sorteio inteligente deverá ser disponibilizado após o registro de pelo menos dez partidas finalizadas no histórico inicial do sistema. Como há normalmente uma partida por semana, isso equivale a aproximadamente dez semanas de coleta.
+O sorteio inteligente deverá ser disponibilizado após o registro de pelo menos dez partidas efetivamente realizadas e finalizadas no histórico inicial do sistema. Os formatos 4 × 4 e 5 × 5 contribuirão para a amostra. Como algumas semanas podem ficar sem futebol, o período de coleta poderá ultrapassar dez semanas.
 
-As primeiras partidas deverão ser registradas normalmente para que seus resultados componham o histórico utilizado no futuro. Os atletas terão diferentes níveis de amostragem conforme sua frequência.
+As primeiras partidas deverão ser registradas normalmente para que seus resultados componham o histórico utilizado no futuro. Uma versão inicial do motor de rating deverá estar disponível antes da primeira partida lançada, permitindo calcular a força das equipes manuais e atualizar os ratings desde o início da coleta. O sistema indicará o período de calibração até a liberação da sugestão automática.
 
-Jogadores novos receberão um rating provisório durante as primeiras cinco partidas disputadas. O sistema deverá identificar essa condição e atualizar a avaliação conforme novas partidas forem registradas. Os jogadores de linha começarão a coleta inicial com rating 50. Após a coleta inicial, os novos jogadores receberão inicialmente a média de rating dos jogadores de linha do grupo.
+Jogadores novos receberão um rating provisório durante as primeiras cinco partidas disputadas, deixando essa condição após a finalização da quinta participação. O sistema deverá atualizar a avaliação a cada partida válida. O rating individual geral começará em 50 na coleta inicial. Após a coleta inicial, novos jogadores receberão a média dos ratings gerais dos atletas ativos com avaliação consolidada na função em que irão atuar (linha ou gol), utilizando 50 quando ainda não houver referência suficiente. A força específica do goleiro terá as referências da seção 6. Jogadores que retornarem ao grupo manterão seu histórico e rating anteriores.
+
+Se uma correção reduzir a contagem para menos de dez partidas válidas, as novas sugestões automáticas ficarão indisponíveis até que a condição seja restabelecida. A montagem e edição manual continuarão disponíveis.
 
 ### 5.3. Sorteio inteligente
 
@@ -86,8 +98,11 @@ O sistema deverá gerar uma composição entre os participantes selecionados bus
 - Força dos goleiros e configuração da equipe no gol.
 - Distribuição das posições preferenciais disponíveis.
 - Quantidade total de jogadores por equipe, buscando distribuir equilibradamente os participantes do rodízio.
+- Formato de jogo selecionado, respeitando quatro ou cinco vagas simultâneas por equipe, conforme a partida.
 
 Será possível solicitar uma nova combinação equilibrada e bloquear jogadores em determinada equipe antes de gerar outra sugestão. A seleção de participantes e os bloqueios deverão ser respeitados pelo sorteio.
+
+O algoritmo procurará a menor diferença possível na quantidade de participantes, respeitando o formato, os goleiros e os bloqueios. Se a lista ou os bloqueios impedirem qualquer composição válida, o sistema informará a causa e permitirá ajustes. Quando não existir outra sugestão válida, deverá informar essa situação.
 
 ### 5.4. Edição da sugestão
 
@@ -97,6 +112,7 @@ O administrador poderá alterar livremente o resultado do sorteio, inclusive ap�
 - Incluir ou remover participantes.
 - Alterar a posição indicada ou a configuração dos goleiros.
 - Recalcular e exibir imediatamente o rating de cada equipe e a diferença entre elas após cada alteração.
+- Durante uma edição incompleta, exibir a força estimada quando houver pelo menos um jogador de linha e a configuração completa do gol, sinalizando a composição incompleta. Quando faltarem esses dados, exibir o rating como indisponível até que sejam informados.
 - Confirmar a composição final mesmo quando as equipes apresentarem uma diferença de força elevada.
 
 O algoritmo utilizado para recalcular uma escalação editada deverá ser o mesmo empregado na geração automática. A composição confirmada pelo administrador será a referência para a partida, sujeita a ajustes de acordo com o que efetivamente ocorrer em quadra.
@@ -114,42 +130,48 @@ Cada equipe poderá utilizar uma das configurações abaixo.
 | Revezamento | Jogadores de linha se alternam na função durante a partida. |
 
 - Os goleiros de aluguel serão cadastrados individualmente e terão histórico de desempenho.
+- Cada equipe terá um único goleiro simultaneamente. Nas modalidades de goleiro fixo, o administrador identificará o jogador responsável, incluído no total de participantes da própria equipe. No revezamento, a função será distribuída pelos participantes de linha e a equipe utilizará uma estimativa de força do gol correspondente à modalidade.
 - O cálculo da força da equipe deverá considerar a contribuição específica do goleiro, incluindo a vantagem esperada de um goleiro de aluguel frente ao revezamento de jogadores de linha.
 - Quando apenas um goleiro de aluguel estiver disponível, o sorteio deverá tentar compensar a vantagem atribuindo maior força coletiva aos jogadores de linha da equipe adversária.
 - A compensação deverá usar os dados disponíveis de cada goleiro e a modalidade do gol, sem depender exclusivamente de uma classificação fixa.
 - Uma alteração manual na configuração de goleiro deverá atualizar imediatamente o rating da respectiva equipe.
 - As estatísticas de goleiro deverão considerar o período de atuação nessa função e os gols sofridos atribuíveis a ele, conforme os dados registrados.
 - Os ratings iniciais de referência para o gol serão 70 para goleiro de aluguel, 50 para goleiro fixo do grupo e 40 para revezamento. Essas referências poderão ser calibradas com o histórico.
+- As referências acima correspondem à força específica da função de goleiro para compor as equipes. O sistema terá um único rating geral público por jogador, e poderá utilizar a força específica da função no gol internamente para o equilíbrio, conforme os dados disponíveis.
+- O goleiro fixo não integrará a média dos jogadores de linha da equipe. No revezamento no gol, a média de linha incluirá todos os jogadores que se alternam entre linha e gol e o componente de goleiro utilizará a força estimada do revezamento.
 - No revezamento, a identificação do responsável pelo gol sofrido será opcional. Sem essa informação, o gol sofrido será contabilizado para a equipe.
+- O administrador registrará a modalidade efetivamente utilizada ao finalizar a partida. Para cada atuação de goleiro identificada, será possível indicar se foi integral ou parcial, e informar o tempo de atuação quando conhecido.
 
 ## 7. Rodízio e trocas durante a partida
 
-- Quando uma equipe tiver mais de cinco participantes, os jogadores de linha se revezarão em quadra, normalmente a cada cinco ou dez minutos, conforme a dinâmica da partida.
+- Quando uma equipe tiver mais participantes que as vagas simultâneas definidas pelo formato (cinco no 5 × 5 ou quatro no 4 × 4), os jogadores de linha se revezarão em quadra, normalmente a cada cinco ou dez minutos, conforme a dinâmica da partida.
 - A indicação de um jogador inicialmente fora da quadra é operacional. Todos os jogadores de linha integrantes do rodízio terão o mesmo peso no cálculo da força da equipe, independentemente de quem iniciou a partida.
 - O sistema deverá utilizar a média dos ratings de todos os jogadores de linha previstos no rodízio. A distribuição da quantidade de participantes entre as equipes também deverá orientar o sorteio.
 - O registro individual de entradas, saídas e tempo de jogo é dispensável. A participação na partida deverá ser contabilizada normalmente para todos os atletas que efetivamente jogaram, inclusive no rodízio.
 - O sistema deverá permitir a troca de equipe durante a partida em situações excepcionais.
 - Gols e assistências de um jogador que trocou de equipe deverão ser vinculados à equipe pela qual ele realizou cada evento.
-- Um jogador que participe pelos dois lados deverá contar uma única vez como participante da partida em suas estatísticas individuais. O administrador indicará a equipe pela qual ele atuou predominantemente para atribuição de vitória, empate, derrota e desempenho coletivo.
+- Um jogador que participe pelos dois lados deverá contar uma única vez como participante da partida em suas estatísticas individuais. O administrador indicará a equipe pela qual ele atuou predominantemente para atribuição de vitória, empate, derrota e desempenho coletivo. Em caso de atuação equivalente, o administrador definirá a equipe de referência para esse resultado.
 
 ## 8. Registro de resultados e eventos
 
 ### 8.1. Resultado da partida
 
-O administrador deverá registrar o placar final de cada equipe. A partir dele, o sistema determinará vitória, empate ou derrota e calculará os gols marcados, os gols sofridos e o saldo de gols.
+O administrador deverá registrar o placar final de cada equipe, contendo números inteiros não negativos. A partir dele, o sistema determinará vitória, empate ou derrota e calculará os gols marcados, os gols sofridos e o saldo de gols.
 
 ### 8.2. Gols e assistências
 
-- Um gol normal deverá ser creditado ao respectivo autor, na equipe em que ele atuava naquele momento.
+- Um gol normal deverá ser creditado ao respectivo autor, que deverá ser um participante efetivo da equipe em que atuava naquele momento.
 - Cada gol poderá ter uma assistência individual ou nenhuma assistência.
-- Quando informada, a assistência deverá estar vinculada ao gol correspondente e a um jogador da mesma equipe que realizou o gol.
-- O sistema deverá permitir o registro de gol contra, atribuindo o gol ao placar da equipe beneficiada e identificando-o separadamente das estatísticas de artilharia e assistência.
-- A área de gestão deverá facilitar a conferência da consistência entre o placar final e os gols registrados por equipe.
+- Quando informada, a assistência deverá estar vinculada ao gol correspondente e a outro jogador que atuou pela mesma equipe do autor naquele evento. O autor e o assistente devem ter participado efetivamente da partida.
+- O sistema deverá permitir o registro de gol contra, atribuindo o gol ao placar da equipe beneficiada e identificando o autor como participante efetivo da equipe adversária no evento. O gol contra ficará fora das estatísticas individuais de gols e assistências.
+- O administrador poderá salvar resultados ou eventos incompletos em preparação. Para finalizar uma partida, inclusive no lançamento retroativo, a composição efetiva deverá possuir a quantidade mínima de atletas, jogadores identificados, configuração do goleiro e vínculos de participação compatíveis com o formato em que foi realizada. Atletas que atuaram pelos dois lados poderão ter vínculo com ambas as equipes e serão contabilizados uma única vez nas estatísticas pessoais. O placar de cada equipe deverá corresponder à soma de seus eventos de gol, incluindo os gols contra que a beneficiaram. Dados inconsistentes deverão ser identificados para correção antes da finalização.
 - Gols de goleiros e reservas serão contabilizados normalmente quando ocorrerem.
 
 ### 8.3. Correções posteriores
 
 O administrador poderá corrigir escalações, resultados e eventos de partidas já registradas. Após a alteração, o sistema deverá recalcular as estatísticas, as classificações gerais e dos troféus e os ratings afetados, mantendo os dados consistentes com os registros corrigidos.
+
+As correções de partidas finalizadas terão as mesmas validações de uma finalização e só produzirão efeito após serem concluídas com dados consistentes. Será possível corrigir também a data, a situação da partida e o histórico de temporadas encerradas quando a informação original estiver incorreta. O recálculo deverá atualizar as temporadas afetadas e os ratings posteriores, preservando a contagem única de cada partida e os valores válidos durante uma correção pendente.
 
 ## 9. Rating e equilíbrio das equipes
 
@@ -174,11 +196,17 @@ O rating utilizará a seguinte distribuição de pesos como configuração inici
 
 Para os jogadores de linha, o componente individual será dividido igualmente entre gols e assistências, representando 10% do rating para cada indicador. Para os goleiros, os 20% deverão utilizar indicadores específicos da atuação no gol quando os dados forem suficientes. O desempenho coletivo continuará tendo influência predominante, representando também a contribuição dos atletas de perfil defensivo. As posições preferenciais auxiliarão na composição das equipes.
 
+O rating geral será atualizado conforme a função efetivamente exercida na partida. Um jogador de linha que participe do revezamento no gol continuará utilizando os indicadores de linha. Para uma atuação mista conhecida, o administrador poderá indicar a função predominante; a atuação integral como goleiro utilizará os indicadores do gol. Informações individuais ausentes sobre o goleiro serão tratadas como dados indisponíveis, evitando atribuir gols sofridos por suposição. O modelo inicial deverá documentar o tratamento desses dados.
+
 O rating de uma equipe será calculado utilizando os ratings de seus integrantes e a configuração do gol. Todos os jogadores de linha integrantes do rodízio terão o mesmo peso. O mesmo cálculo deverá ser aplicado às equipes propostas automaticamente e às equipes editadas pelo administrador.
 
 **Rating da equipe = 0,75 × média dos ratings dos jogadores de linha + 0,25 × força do goleiro.**
 
-A forma exata de atualização dos ratings individuais, incluindo a normalização dos indicadores e a influência do desempenho recente, será definida e testada antes da ativação do sorteio. As estatísticas apuradas nas primeiras dez partidas também servirão para validar a distribuição inicial de pesos e o equilíbrio do modelo.
+A fórmula será aplicada aos dois formatos de jogo, com a média de todos os jogadores de linha da equipe, inclusive os integrantes do rodízio. O formato permanecerá registrado no histórico para permitir avaliar eventuais diferenças de desempenho durante a calibração do rating.
+
+A fórmula inicial de atualização dos ratings individuais, incluindo a normalização dos indicadores e a influência do desempenho recente, deverá ser definida e testada antes da primeira partida finalizada. As estatísticas apuradas nas primeiras dez partidas servirão para calibrar os parâmetros e validar a distribuição inicial de pesos e o equilíbrio do modelo antes da ativação do sorteio.
+
+Cada partida utilizará as avaliações anteriores ao seu início para calcular as forças e atualizar os ratings individuais. O histórico armazenará os valores de força das escalações divulgada e efetiva com os parâmetros utilizados à época, além dos ratings individuais antes e depois da partida. Quando uma correção histórica afetar as avaliações, será necessário recalcular a evolução em ordem cronológica e identificar o recálculo, mantendo a referência original da escalação divulgada para consulta histórica.
 
 ### 9.1. Transparência do rating e da escalação
 
@@ -203,13 +231,17 @@ As estatísticas deverão permitir consulta por temporada e, quando aplicável, 
 | Participações em gols | Soma dos gols e das assistências, com exibição de média por partida. |
 | Aproveitamento | Percentual de pontos obtidos em relação aos pontos possíveis, calculado por 100 × (3 × vitórias + empates) ÷ (3 × partidas disputadas). |
 | Rating | Avaliação atual do atleta calculada pelo sistema. |
-| Forma recente | Desempenho nas últimas cinco partidas de que o atleta participou. |
+| Forma recente | Desempenho nas últimas cinco partidas de que o atleta participou, ou nas disponíveis quando forem menos de cinco. |
 | Sequência de vitórias | Melhor sequência de vitórias em partidas consecutivas disputadas pelo atleta. |
 | Evolução | Histórico e variação do rating do atleta. |
-| Duplas | Aproveitamento e histórico de partidas disputadas no mesmo time por dois jogadores. |
-| Confrontos diretos | Histórico de partidas em equipes opostas e desempenho entre jogadores. |
+| Duplas | Aproveitamento e histórico de partidas disputadas no mesmo time por dois jogadores, considerando a equipe de referência de cada atleta. |
+| Confrontos diretos | Histórico de partidas em equipes opostas e desempenho entre jogadores, considerando a equipe de referência de cada atleta. |
 
 O perfil de cada jogador deverá disponibilizar suas estatísticas consolidadas, evolução de rating e histórico de partidas.
+
+Indicadores de média e aproveitamento serão exibidos como indisponíveis quando não houver participações válidas. Sequências serão calculadas sobre as partidas efetivamente disputadas pelo atleta, dentro do período consultado. Ausências e semanas canceladas não interromperão as sequências. Em caso de troca de equipe, cada dupla de jogadores será contabilizada uma única vez na partida, como integrantes da mesma equipe de referência ou como adversários.
+
+Ao consultar uma temporada passada, a avaliação histórica deverá corresponder ao rating do atleta no encerramento daquele período. O perfil também poderá mostrar separadamente seu rating atual, contínuo entre temporadas.
 
 ### 10.1. Ranking de goleiros
 
@@ -222,7 +254,7 @@ Os jogadores que atuarem no gol deverão possuir indicadores específicos.
 - Partidas inteiras no gol concluídas sem sofrer gols.
 - Evolução do desempenho como goleiro.
 
-O cálculo dos indicadores relacionados diretamente ao tempo no gol dependerá de informação suficiente sobre a atuação do goleiro. O revezamento deverá ser identificado para evitar atribuições individuais indevidas.
+Uma partida integralmente disputada por um goleiro fixo terá todos os gols sofridos de sua equipe atribuídos a ele. Em atuações parciais, apenas os gols identificados serão atribuídos individualmente. A média por 60 minutos em atuações parciais será utilizada somente quando o tempo de atuação e a atribuição dos gols sofridos estiverem completos. As atuações parciais poderão constar no perfil, e a média utilizada nos troféus de goleiros considerará exclusivamente as partidas completas no gol.
 
 ## 11. Troféus simbólicos e retrospectiva anual
 
@@ -238,21 +270,21 @@ O administrador deverá controlar a divulgação desses rankings por meio de um 
 |---|---|
 | Goleador do Ano | Maior quantidade de gols. |
 | Garçom do Ano | Maior quantidade de assistências. |
-| Craque do Ano | Maior rating no encerramento da temporada. |
+| Craque do Ano | Maior rating geral, utilizando o rating atual durante a temporada e o rating de encerramento após seu término. |
 | Vencedor do Ano | Maior quantidade de vitórias. |
 | Matador | Maior média de gols por partida. |
-| Muralha | Melhor média de gols sofridos como goleiro. |
+| Muralha | Menor média de gols sofridos nas partidas completas no gol. |
 | Melhor Dupla | Melhor aproveitamento de jogadores atuando juntos. |
 | Presença Garantida | Maior quantidade de participações. |
 | Revelação do Ano | Maior evolução de rating durante a temporada. |
-| Inimigo do Gol | Menor média de gols marcados por partida entre os jogadores de linha elegíveis. |
+| Inimigo do Gol | Menor média de gols marcados nas partidas em que o atleta atuou na linha. |
 | O Importante É Participar | Maior quantidade de derrotas acumuladas na temporada. |
 | Pé Frio | Menor aproveitamento na temporada. |
-| Garçom de Férias | Menor média de assistências por partida entre os jogadores de linha elegíveis. |
-| Mão de Alface | Maior média de gols sofridos como goleiro. |
+| Garçom de Férias | Menor média de assistências nas partidas em que o atleta atuou na linha. |
+| Mão de Alface | Maior média de gols sofridos nas partidas completas no gol. |
 | Dupla da Zica | Menor aproveitamento entre as duplas de jogadores que atuaram juntos. |
-| Jejum Eterno | Maior sequência de partidas disputadas sem marcar gol entre os jogadores de linha elegíveis. |
-| Artilheiro do Prejuízo | Maior quantidade de gols marcados por equipes que perderam a respectiva partida. |
+| Jejum Eterno | Maior sequência de partidas em que o atleta atuou na linha sem marcar gol. |
+| Artilheiro do Prejuízo | Maior quantidade de gols individuais creditados ao atleta pela equipe que perdeu a partida, conforme a equipe de cada evento. |
 | Rei do Empate | Maior quantidade de empates acumulados na temporada. |
 
 Os rankings de troféus deverão aplicar os seguintes critérios de elegibilidade.
@@ -260,13 +292,16 @@ Os rankings de troféus deverão aplicar os seguintes critérios de elegibilidad
 | Categorias | Participação mínima na temporada |
 |---|---|
 | Goleador do Ano, Garçom do Ano, Vencedor do Ano, Presença Garantida, O Importante É Participar, Artilheiro do Prejuízo e Rei do Empate | Livre, desde que exista participação elegível. |
-| Craque do Ano, Matador, Revelação do Ano, Inimigo do Gol, Pé Frio, Garçom de Férias e Jejum Eterno | 15 partidas disputadas. |
+| Craque do Ano, Matador, Revelação do Ano e Pé Frio | 15 partidas disputadas. |
+| Inimigo do Gol, Garçom de Férias e Jejum Eterno | 15 partidas em que o atleta atuou na linha, incluindo rodízio. |
 | Muralha e Mão de Alface | 10 partidas completas no gol. |
 | Melhor Dupla e Dupla da Zica | 10 partidas disputadas juntos. |
 
-Os troféus individuais de rating, aproveitamento, médias e sequências utilizarão o período da temporada. No Troféu Revelação, será considerada a diferença entre o rating inicial e final da temporada, tomando o fim do período provisório como referência inicial para novos atletas.
+Os troféus individuais de rating, aproveitamento, médias e sequências utilizarão o período da temporada. O Troféu Craque utilizará o rating geral do atleta no período. No Troféu Revelação, será considerada a diferença entre o rating de abertura e o rating atual ou de encerramento da temporada. Para atletas ainda provisórios no início do período ou cadastrados durante a temporada, será utilizado como referência inicial o rating ao fim das cinco primeiras participações; para os demais, será utilizada a avaliação de abertura da temporada.
 
-Em caso de empate no critério de um troféu, a primeira colocação será compartilhada.
+As médias e sequências específicas de jogadores de linha considerarão as partidas em que efetivamente atuaram nessa função, incluindo o rodízio no gol. Partidas atuadas integralmente como goleiro ficarão fora desses critérios. A posição preferencial do cadastro serve para a escalação e não define essa elegibilidade. O indicador dos troféus de goleiro utilizará o total de gols sofridos nas partidas completas no gol dividido pelo número dessas partidas.
+
+Em caso de empate no critério de um troféu, a primeira colocação será compartilhada. A comparação considerará o valor calculado antes do arredondamento apenas visual. Se não houver candidatos com a participação mínima, o ranking exibirá a situação de amostra insuficiente.
 
 Cada ranking de troféu deverá exibir seu critério, os requisitos de participação, a unidade do indicador e a regra de empate. A explicação estará disponível ao administrador e, quando a divulgação estiver habilitada, aos visitantes do site por uma ação de informação próxima ao título do troféu.
 
@@ -305,12 +340,12 @@ Sugere-se configurar HTTPS em ambos os endereços, manter a autorização admini
 
 ## 14. Calibração durante o desenvolvimento
 
-As regras funcionais estão acordadas. O desenvolvimento deverá definir e testar os detalhes da atualização matemática do rating, a normalização do saldo de gols, a contribuição de cada indicador individual e a influência dos últimos cinco jogos. O histórico das primeiras dez partidas será utilizado para calibrar os parâmetros antes da liberação do sorteio inteligente. Ajustes de calibração deverão ser refletidos nas explicações públicas dos cálculos.
+As regras funcionais estão acordadas. Antes do lançamento inicial, o desenvolvimento deverá implementar e testar um modelo inicial de rating individual, incluindo a fórmula de atualização, a normalização do saldo de gols, a contribuição de cada indicador individual, o tratamento de dados incompletos e a influência dos últimos cinco jogos. O histórico das primeiras dez partidas será utilizado para calibrar os parâmetros e reproduzir o histórico se necessário antes da liberação do sorteio inteligente. Ajustes de calibração deverão ser refletidos nas explicações públicas dos cálculos e versionados para manter a referência histórica.
 
 ## 15. Cenário operacional de referência
 
 1. Antes de terça-feira, os jogadores confirmam presença pelo WhatsApp.
-2. O administrador seleciona os atletas confirmados, define goleiros e reservas e monta ou gera as equipes.
+2. O administrador seleciona os atletas confirmados, define o formato 5 × 5 ou 4 × 4, goleiros e rodízio, e monta ou gera as equipes. Se a partida da semana ficar inviável, poderá marcar o cancelamento ou remarcar o encontro.
 3. Se houver inclusão de um jogador de última hora ou uma troca manual, os ratings das equipes são atualizados imediatamente.
 4. O administrador confirma a escalação.
 5. Após a partida, registra as equipes efetivas, o placar, os gols, as assistências e as ocorrências relevantes.

@@ -1,6 +1,6 @@
 # Inimigos do Gol — Arquitetura técnica
 
-**Versão 1.0 — aprovada para a temporada de 2027**
+**Versão 1.1 — revisada para a temporada de 2027**
 
 Este documento descreve a arquitetura aprovada para implementar as funcionalidades das [Regras de negócio](./REGRAS_DE_NEGOCIO.md), considerando a hospedagem em uma VPS Oracle compartilhada com outro sistema.
 
@@ -92,7 +92,8 @@ InimigosDoGol/
 ├── .github/
 │   └── workflows/           # Testes, verificações e build de entrega
 ├── REGRAS_DE_NEGOCIO.md
-└── ARQUITETURA.md
+├── ARQUITETURA.md
+└── ROADMAP.md
 ```
 
 O projeto web gerará artefatos estáticos para cada interface. Os componentes visuais poderão ser compartilhados pelo frontend. Os contratos compartilhados conterão apenas estruturas de dados apropriadas para uso pelo navegador.
@@ -103,14 +104,14 @@ O projeto web gerará artefatos estáticos para cada interface. Os componentes v
 |---|---|
 | Jogadores | Cadastros, preferências e identificação dos goleiros. |
 | Temporadas | Períodos anuais e preservação do histórico. |
-| Partidas | Participantes, equipes, rodízio, placares e eventos. |
-| Escalação | Montagem manual, sugestão automática e recálculo de força. |
+| Partidas | Formato 5 × 5 ou 4 × 4, ciclo de situação, cancelamentos, remarcações, participantes, equipes, rodízio, placares e eventos. |
+| Escalação | Montagem manual, sugestão automática e recálculo de força conforme o formato. |
 | Rating | Avaliação individual, força coletiva, histórico e calibração. |
 | Estatísticas | Contagens, médias, aproveitamento, duplas e confrontos. |
 | Troféus | Classificações simbólicas, elegibilidade e divulgação. |
 | Administração | Sessões autenticadas, permissões e configurações. |
 
-As rotas HTTP deverão validar os dados recebidos. Os serviços de negócio executarão as regras e a camada de persistência aplicará as alterações no banco. Operações interdependentes, como finalização e correção de partidas, deverão ser transacionais.
+As rotas HTTP deverão validar os dados recebidos. Os serviços de negócio executarão as regras e a camada de persistência aplicará as alterações no banco. Operações interdependentes, como finalização e correção de partidas, deverão ser transacionais. Repetições de uma mesma finalização deverão preservar uma única partida e um único conjunto de resultados. Consultas públicas deverão refletir o último estado finalizado e válido, inclusive durante uma correção.
 
 ## 7. Banco de dados e persistência
 
@@ -125,30 +126,36 @@ O SQLite utilizará um arquivo persistente em disco local, separado dos artefato
 
 | Entidade | Conteúdo |
 |---|---|
-| Jogador | Identificação, foto, posições preferenciais e características esportivas. |
+| Jogador | Identificação única, situação ativo/inativo, foto, posições preferenciais e características esportivas. |
 | Temporada | Ano e vigência. |
-| Partida | Data, situação, temporada e placar. |
-| Equipe da partida | Composição, configuração do gol e dados de equilíbrio. |
-| Participação | Jogador, equipe, função e atribuição de resultado. |
-| Evento de gol | Equipe beneficiada, autor, assistência opcional e gol contra. |
-| Atuação no gol | Informações disponíveis sobre goleiros e revezamento. |
-| Histórico de rating | Avaliações por partida e parâmetros do modelo aplicado. |
+| Partida | Data local, situação, motivo opcional de cancelamento, formato de jogo planejado e efetivo (5 × 5 ou 4 × 4), temporada e placar. |
+| Equipe da partida | Composição planejada e efetiva, configuração do gol correspondente e registro histórico das forças calculadas. |
+| Participação | Jogador, seleção e participação efetiva, vínculos com equipes, função exercida e equipe de referência para atribuição única do resultado. |
+| Evento de gol | Equipe beneficiada, autor, assistência opcional, gol contra e, quando disponível, goleiro que sofreu o gol. |
+| Atuação no gol | Jogador, equipe, atuação integral ou parcial e duração opcional para revezamentos. |
+| Histórico de rating | Rating geral pré e pós-partida, força específica do goleiro quando aplicável, versão e parâmetros do modelo, com referência dos ratings usados em escalações publicadas. |
 | Configurações | Visibilidade dos troféus e parâmetros operacionais. |
 | Autenticação | Conta administrativa e sessões gerenciadas pelo Better Auth. |
 
 O histórico das partidas e seus eventos será a fonte das estatísticas e classificações. Resultados derivados eventualmente armazenados deverão poder ser recalculados de forma consistente.
+
+Os cálculos de desempenho deverão utilizar apenas partidas realizadas e finalizadas. O cancelamento ou a remarcação deverão preservar a integridade do histórico e impedir contagens indevidas ou duplicadas. O formato escolhido definirá a quantidade de vagas simultâneas de cada equipe, incluindo o goleiro.
+
+Os registros de jogadores vinculados ao histórico deverão ser preservados quando forem inativados. A modelagem deverá permitir vincular cada gol e assistência à equipe do evento, mesmo quando um atleta jogar por ambos os lados, e utilizar a equipe de referência para estatísticas de resultado, dupla e confronto direto.
 
 ## 8. Rating e escalação
 
 Os módulos de cálculo deverão funcionar independentemente da interface e da persistência, permitindo testes diretos das regras.
 
 - Rating individual de 0 a 100, contínuo entre temporadas, com indicação provisória nas primeiras cinco participações.
+- Um único rating geral por atleta, com estimativa específica da força no gol para o balanceamento. Participantes do revezamento serão tratados como jogadores de linha para a avaliação individual, exceto quando a atuação efetiva indicar outra função predominante conforme as regras de negócio.
 - Pesos iniciais de 60% para resultado, 20% para saldo de gols e 20% para desempenho individual. Para jogadores de linha, o último componente será dividido igualmente entre gols e assistências.
 - Rating da equipe composto por 75% da média dos ratings dos jogadores de linha em rodízio e 25% da força do goleiro.
-- Ativação inicial do sorteio após dez partidas finalizadas.
+- Ativação inicial do sorteio após dez partidas efetivamente realizadas e finalizadas, considerando os formatos 5 × 5 e 4 × 4. Semanas sem futebol e cancelamentos ficam fora da amostra.
+- A fórmula de força das equipes será aplicada nos dois formatos, respeitando a quantidade de vagas simultâneas e a distribuição do rodízio.
 - As sugestões automáticas e as edições manuais utilizarão o mesmo cálculo de força.
 
-A fórmula efetiva de atualização individual e a normalização dos componentes serão implementadas e calibradas conforme as [regras de negócio](./REGRAS_DE_NEGOCIO.md). O modelo deverá possuir versão e parâmetros registrados, permitindo reproduzir e recalcular os resultados em ordem cronológica quando houver correções. A API fornecerá os critérios e componentes efetivamente utilizados para exibição nas ações de informação do frontend.
+A fórmula inicial de atualização individual e a normalização dos componentes deverão estar disponíveis para a escalação manual e finalização de resultados antes do lançamento. A calibração com dados reais ocorrerá posteriormente, nos termos das [regras de negócio](./REGRAS_DE_NEGOCIO.md). O modelo deverá possuir versão e parâmetros registrados, permitindo reproduzir e recalcular os resultados por data da partida e identificador estável em caso de empate de datas. O recálculo utilizará as avaliações anteriores a cada partida e preservará a referência da composição publicada à época. O conjunto de classificações deverá ser atualizado de forma consistente, incluindo temporadas posteriores afetadas por correções. A API fornecerá os critérios e componentes efetivamente utilizados para exibição nas ações de informação do frontend.
 
 ## 9. Autenticação e proteção dos dados
 
@@ -157,6 +164,8 @@ O Better Auth gerenciará o login e as sessões. Inicialmente haverá uma conta 
 - O cadastro esportivo dos jogadores será independente da conta de gestão.
 - A sessão administrativa utilizará cookies seguros e restritos ao domínio de gestão.
 - As operações administrativas deverão exigir sessão válida e autorização no servidor.
+- A configuração de domínio e origem deverá ser validada pelo backend a partir de dados confiáveis do proxy. Os endpoints públicos retornarão somente campos apropriados à consulta pública.
+- A visibilidade dos troféus será aplicada no backend e em todas as páginas públicas, incluindo retrospectiva e histórico. Em caso de uso de cache, a alteração da visibilidade deverá invalidar imediatamente o conteúdo de troféus antes da próxima consulta pública.
 - Segredos, credenciais, chaves de sessão e dados reais de produção ficarão fora do repositório Git e dos diretórios públicos.
 - A configuração do proxy, os limites para tentativas de login e as origens aceitas serão definidos para o ambiente de produção.
 
@@ -175,15 +184,20 @@ flowchart LR
 
 - O GitHub Actions executará os testes e a compilação fora da VPS, gerando artefatos compatíveis com Linux x86-64, incluindo dependências nativas eventualmente utilizadas pelo SQLite.
 - A implantação deverá preservar o diretório de dados, aplicar as migrações pertinentes, atualizar os artefatos e verificar o funcionamento do serviço.
+- A implantação deverá ter um procedimento de recuperação em caso de falha, com artefatos anteriores disponíveis e backup consistente para as migrações que impactarem o esquema de dados.
 - A entrega poderá ser automatizada após a configuração da infraestrutura e das credenciais necessárias.
 - O consumo incremental de memória será medido em repouso e durante consultas, gravações de partidas e cálculos de escalação.
 - Será avaliada a configuração de swap para proteção adicional, considerando o servidor compartilhado e os recursos disponíveis.
 
 ### 10.1. Testes prioritários
 
-- Unitários com Vitest para rating, equilíbrio, goleiros, troféus, elegibilidade e desempates.
-- Integração das rotas, autorização, correção de partidas, consistência dos dados e visibilidade dos troféus.
+- Unitários com Vitest para rating, equilíbrio nos formatos 5 × 5 e 4 × 4, goleiros, troféus, elegibilidade e desempates.
+- Integração de escalações com oito, nove, dez e onze jogadores; lista incompleta e bloqueios inviáveis; modos de goleiro; partida 0 × 0, gols sem assistência e gols contra; validação do placar e da participação efetiva.
+- Integração das rotas, cancelamento e remarcação de partidas, correções inclusive de temporada anterior, reprocessamento cronológico do rating, finalização repetida, preservação de dados e critérios para liberação do sorteio após dez partidas.
+- Testes de autorização para acessos anônimos, sessões inválidas, domínios e origens indevidos, cadastro de gestão desabilitado para o público e visibilidade dos troféus nas consultas diretas e após alteração da configuração.
 - Fluxos de navegador com Playwright para consulta, edição de escalação, registro de resultados e transparência dos cálculos em celular e desktop.
+
+Antes da publicação, validar a restauração de backup em ambiente separado e medir a memória durante os fluxos principais para confirmar a compatibilidade com a VPS compartilhada.
 
 ## 11. Backups e monitoramento
 
