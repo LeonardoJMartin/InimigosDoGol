@@ -294,6 +294,8 @@ O grupo ainda não possui escudo ou cores definidos. A identidade visual será d
 
 A hospedagem será realizada na VPS da Oracle informada pelo responsável pelo grupo.
 
+A arquitetura técnica e a stack aprovadas estão registradas em [ARQUITETURA.md](./ARQUITETURA.md).
+
 A proposta inicial é disponibilizar o site público e a área de gestão em dois endereços, utilizando os mesmos dados e regras do negócio. Ambos podem ser executados na mesma VPS.
 
 - `inimigosdogol.com.br` — consulta pública.
