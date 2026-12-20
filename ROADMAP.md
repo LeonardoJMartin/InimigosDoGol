@@ -14,7 +14,7 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 | 1 | Fundação técnica e identidade visual | Concluída e validada por QA e CI |
 | 2 | Gestão de jogadores, partidas e motor inicial de rating | Concluída e validada por QA e CI |
 | 3 | Primeira versão do site público e publicação | API implantada internamente na VPS, publicação externa pendente |
-| 4 | Rankings completos, troféus e retrospectiva | Implementada e aprovada localmente pelo QA, CI e implantação pendentes |
+| 4 | Rankings completos, troféus e retrospectiva | Concluída e aprovada por QA, CI e validação interna na VPS |
 | 5 | Calibração e liberação da escalação inteligente | Planejada |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
@@ -163,6 +163,12 @@ Estas funcionalidades utilizam os dados coletados desde o lançamento inicial e 
 **Revisão QA independente** — aprovadas as correções dos achados de exposição de métricas exclusivas de troféus e identificação da temporada nos cabeçalhos. Os seis testes focados foram aprovados na revalidação, abrangendo elegibilidade, empates, troca de equipe, gol do prejuízo, goleiros parciais, cancelamento, correção retroativa e autorização. Nenhum bloqueio de código pendente.
 
 **Validação local** — instalação reproduzível com lockfile congelado, migrações, lint, TypeScript, builds, 22 testes Vitest e 8 testes Playwright aprovados, incluindo interface em desktop e celular, ativação e revogação da visibilidade, backups, restauração e preservação do rating. O gráfico de evolução é carregado sob demanda. O critério de conclusão foi atendido localmente, sujeito à aprovação remota e operacional.
+
+**Validação remota** — o commit `3c3e3c5` foi publicado na branch `main`. O [GitHub Actions — execução nº 9](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/50580831918) concluiu com sucesso em 20 de dezembro de 2026 (UTC), incluindo a instalação reproduzível, migrações, lint, TypeScript, 22 testes Vitest, 8 testes Playwright, builds e pacote Linux com verificação de integridade. Os três artefatos foram conferidos por SHA-256 na VPS antes da instalação.
+
+**Implantação e restauração na VPS** — a versão `3c3e3c5610d0318353267cd9641df6efc911adcb` foi ativada internamente em 20 de dezembro de 2026 às 04:33 UTC. A validação prévia utilizou uma cópia isolada do banco operacional com 15 partidas sintéticas, correção para 14, 18 troféus, alternância autenticada da visibilidade, 100 consultas e backup restaurado com integridade aprovada. O RSS isolado foi de 170,6 MiB, com pico de 170,8 MiB. As tabelas de jogadores, partidas, participações, ratings, temporadas, configurações e autenticação foram comparadas com o backup pré-implantação e não apresentaram diferenças. O banco operacional continuou sem dados esportivos sintéticos, a configuração permaneceu desabilitada e a versão anterior continuou disponível para recuperação. A API respondeu ao health check e à consulta pública pelo loopback, os troféus públicos desabilitados retornaram 404, as consultas de gestão sem sessão retornaram 401 e as consultas de gestão no Host público retornaram 403. O backup diário executou com sucesso. A API e o timer permaneceram ativos e habilitados, com API restrita a `127.0.0.1:3137`. Após a ativação, havia 485 MiB de memória disponível e 36 GiB livres em disco. MyFinances e seu túnel mantiveram os PIDs existentes e a resposta HTTP 403 observada antes da intervenção.
+
+**Aprovação final** — o QA independente revisou a implementação e as evidências locais, remotas e operacionais, aprovando a Etapa 4 em 20 de dezembro de 2026. Os critérios de conclusão estão atendidos no ambiente interno autorizado. A publicação externa da Etapa 3 continua pendente até o registro do domínio, configuração de Caddy e HTTPS e validação dos dois endereços públicos.
 
 ## Etapa 5 — Coleta, calibração e escalação inteligente
 
