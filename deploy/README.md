@@ -20,7 +20,7 @@ Confirme a disponibilidade da porta local 3137 e dos domínios. Se o outro siste
 
 ## 2. Preparação inicial
 
-Verifique o Node.js 24 x86-64 disponível em `/usr/local/bin/node`. Caso necessário, instale uma distribuição oficial verificada em um caminho dedicado e adapte as unidades e o script de ativação ao caminho real. Crie um usuário sem login e os diretórios exclusivos do projeto.
+Instale uma distribuição oficial do Node.js 24 x86-64 com checksum verificado em `/opt/inimigos-do-gol/node`. O runtime dedicado conserva a configuração Node.js dos demais serviços da VPS. Crie um usuário sem login e os diretórios exclusivos do projeto.
 
 ```sh
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin inimigos-do-gol
@@ -53,7 +53,7 @@ read -r -p 'E-mail: ' ADMIN_EMAIL
 read -r -s -p 'Senha de gestão: ' ADMIN_PASSWORD
 echo
 export ADMIN_EMAIL ADMIN_PASSWORD
-runuser -u inimigos-do-gol --preserve-environment -- /usr/local/bin/node /srv/inimigos-do-gol/releases/<SHA>/api/dist/provision-admin.js
+runuser -u inimigos-do-gol --preserve-environment -- /opt/inimigos-do-gol/node/bin/node /srv/inimigos-do-gol/releases/<SHA>/api/dist/provision-admin.js
 unset ADMIN_EMAIL ADMIN_PASSWORD BETTER_AUTH_SECRET
 ```
 
@@ -93,7 +93,7 @@ sudo systemctl list-timers inimigos-do-gol-backup.timer
 sudo ls -lh /var/backups/inimigos-do-gol/
 ```
 
-Configure a cópia diária para um armazenamento privado independente da VPS (cofre de backup ou tarefa de coleta autenticada). Use criptografia em trânsito e em repouso e acesso restrito. Defina a retenção e monitore o espaço ocupado. Registre a confirmação da cópia fora da VPS e teste a restauração a partir dessa cópia.
+A cópia externa será realizada manualmente pelo administrador. Na gestão, abra **Configurações → Backup manual**, baixe o arquivo SQLite e armazene-o em local privado independente da VPS, com acesso restrito e criptografia em repouso. Após guardar a cópia, marque a confirmação no painel. A confirmação fica registrada no banco e a gestão avisa quando completar mais de 30 dias sem uma cópia externa confirmada. O download, por si só, não comprova que o arquivo foi guardado fora do servidor. Defina a retenção das cópias externas e monitore o espaço ocupado pelas cópias locais.
 
 Para a validação, em uma sessão root, crie um diretório isolado com permissões privadas, copie um arquivo de backup para ele e utilize uma porta local livre. Preserve o ambiente de produção e o arquivo original.
 
@@ -105,14 +105,20 @@ restore=$(mktemp -d /var/lib/inimigos-do-gol/restore.XXXXXXXX)
 chown inimigos-do-gol:inimigos-do-gol "$restore"
 install -o inimigos-do-gol -g inimigos-do-gol -m 0600 /caminho/backup-verificado.sqlite "$restore/restored.sqlite"
 export DATABASE_PATH="$restore/restored.sqlite" PORT=3138
-runuser -u inimigos-do-gol --preserve-environment -- /usr/local/bin/node /srv/inimigos-do-gol/current/api/dist/db/backup-cli.js verify "$DATABASE_PATH"
-runuser -u inimigos-do-gol --preserve-environment -- /usr/local/bin/node /srv/inimigos-do-gol/current/api/dist/db/migrate.js
-runuser -u inimigos-do-gol --preserve-environment -- /usr/local/bin/node /srv/inimigos-do-gol/current/api/dist/server.js
+runuser -u inimigos-do-gol --preserve-environment -- /opt/inimigos-do-gol/node/bin/node /srv/inimigos-do-gol/current/api/dist/db/backup-cli.js verify "$DATABASE_PATH"
+runuser -u inimigos-do-gol --preserve-environment -- /opt/inimigos-do-gol/node/bin/node /srv/inimigos-do-gol/current/api/dist/db/migrate.js
+runuser -u inimigos-do-gol --preserve-environment -- /opt/inimigos-do-gol/node/bin/node /srv/inimigos-do-gol/current/api/dist/server.js
 ```
 
 Em outro terminal, consulte `http://127.0.0.1:3138/api/health` e `/api/public/season` com Host `inimigosdogol.com.br`. Use a instância isolada para conferir a autenticação, jogadores, resultados e estatísticas. Utilize somente nela dados sintéticos para testar gravações e correções. Ao concluir, encerre o processo isolado com Ctrl+C, guarde apenas os resultados da validação e elimine a cópia de teste conforme a retenção definida. Confira novamente a saúde e os dados da instância de produção.
 
 Para recuperação de produção fora do rollback automático, pare o serviço e o timer exclusivos da IDG, confirme a integridade de uma cópia, preserve o conjunto de arquivos SQLite atual (banco, WAL, SHM) em local reservado e instale a cópia verificada como `production.sqlite` com proprietário e modo 0600 corretos. Ative a versão do código compatível com o backup, aplique migrações se aplicável e inicie a API e o timer. Valide ambos os domínios.
+
+### Recuperação em uma VPS nova
+
+Se a VPS e os dados locais forem perdidos, prepare a nova infraestrutura conforme as seções 1 e 2, recupere o código no GitHub e utilize os artefatos Linux de uma versão compatível com a cópia externa (ou gere-os novamente pelo CI). Transfira o arquivo SQLite guardado pelo administrador para um diretório privado na nova VPS. Verifique a integridade com o `backup-cli.js verify` da versão, instale o arquivo como `/var/lib/inimigos-do-gol/production.sqlite` com proprietário `inimigos-do-gol` e modo 0600 e execute a ativação para aplicar as migrações.
+
+O SQLite contém jogadores, fotos, partidas, avaliações, configurações e a conta administrativa, incluindo a senha protegida por hash. A conta existente permite entrar com a senha original sem novo provisionamento. Recrie a configuração privada de ambiente e preserve o segredo Better Auth em um cofre separado do banco. Se o segredo anterior tiver sido perdido, gere um novo para invalidar as sessões antigas. Reconfigure DNS e HTTPS na infraestrutura nova e valide a restauração antes de retomar os registros.
 
 ## 6. Medições e aprovação
 

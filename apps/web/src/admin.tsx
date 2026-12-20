@@ -6,6 +6,7 @@ import type { NavigationItem } from './components/shell';
 import { Session } from './management/session';
 import { PlayersPage } from './management/players';
 import { MatchesPage, SeasonsPage } from './management/matches';
+import { BackupPanel, BackupProvider, BackupReminder } from './management/backup';
 import './styles.css';
 
 const items: NavigationItem[] = [
@@ -17,4 +18,7 @@ const items: NavigationItem[] = [
   { label: 'Configurações', path: '/configuracoes', icon: Settings, description: 'Temporadas e visibilidade dos troféus.' },
 ];
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Session><Space items={items} admin pages={{ "/jogadores": <PlayersPage />, "/escalacao": <MatchesPage key="lineup" lineup />, "/partidas": <MatchesPage key="matches" />, "/configuracoes": <SeasonsPage /> }} /></Session></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><Session><BackupProvider><Space items={items} admin notice={<BackupReminder />} pages={{
+  '/jogadores': <PlayersPage />, '/escalacao': <MatchesPage key="lineup" lineup />, '/partidas': <MatchesPage key="matches" />,
+  '/configuracoes': <div className="form-stack"><SeasonsPage /><BackupPanel /></div>,
+}} /></BackupProvider></Session></StrictMode>);

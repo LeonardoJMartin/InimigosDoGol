@@ -14,4 +14,4 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/inimigos-do-gol /var/backups/inimigos-do-gol
-ExecStart=/bin/sh -ec 'exec /usr/local/bin/node dist/db/backup-cli.js backup "/var/backups/inimigos-do-gol/daily-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).sqlite"'
+ExecStart=/bin/sh -ec 'exec /opt/inimigos-do-gol/node/bin/node dist/db/backup-cli.js backup "/var/backups/inimigos-do-gol/daily-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).sqlite"'

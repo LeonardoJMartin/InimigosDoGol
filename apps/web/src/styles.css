@@ -142,6 +142,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ring); outline-
 .info-panel p { margin-top: .5rem; line-height: 1.55; }
 .form-error, .form-success { padding: .8rem; border-radius: .5rem; background: #fbe5df; color: #8d261d; font-size: .9rem; }
 .form-success { background: #e3efcf; color: #24503d; }
+.backup-reminder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .9rem 1rem; margin-bottom: 1rem; background: #fff2d4; border: 1px solid #e9cc8d; border-radius: .6rem; color: #614519; font-size: .88rem; }
+.backup-reminder p { margin-top: .2rem; }
+.backup-reminder a { color: #614519; }
 .history-item { text-align: left; display: grid; gap: .25rem; padding: .7rem; border: 1px solid var(--border); border-radius: .55rem; background: var(--card); cursor: pointer; }
 .history-item.selected { border-color: var(--primary); background: var(--muted); }
 .history-item span { color: var(--muted-foreground); font-size: .8rem; }

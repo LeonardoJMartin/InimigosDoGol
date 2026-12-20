@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `last_external_backup_at` text;

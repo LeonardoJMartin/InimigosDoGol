@@ -7,9 +7,10 @@ interface SpaceProps {
   items: NavigationItem[];
   admin?: boolean;
   pages?: Record<string, ReactNode>;
+  notice?: ReactNode;
 }
 
-function SpaceContent({ items, admin = false, pages = {} }: SpaceProps) {
+function SpaceContent({ items, admin = false, pages = {}, notice }: SpaceProps) {
   const { pathname } = useLocation();
   const previousPath = useRef(pathname);
 
@@ -26,7 +27,7 @@ function SpaceContent({ items, admin = false, pages = {} }: SpaceProps) {
     }
   }, [pathname, items, admin]);
 
-  return <Shell items={items} admin={admin}><Routes>
+  return <Shell items={items} admin={admin}>{notice}<Routes>
     <Route path="/" element={pages['/'] ?? <Home items={items} admin={admin} />} />
     {items.filter((item) => item.path !== '/').map((item) => <Route key={item.path} path={item.path} element={pages[item.path] ?? <FoundationPage item={item} admin={admin} />} />)}
     <Route path="*" element={<NotFound />} />

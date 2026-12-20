@@ -4,6 +4,7 @@ import { registerAuth, type AuthConfig } from './auth.js';
 import { Management } from './domain/service.js';
 import { registerAdminRoutes } from './admin-routes.js';
 import { registerPublicRoutes } from './public-routes.js';
+import { registerBackupRoutes } from './backup-routes.js';
 import type { HealthResponse } from '@idg/shared';
 import type { openDatabase } from './db/client.js';
 import { settings } from './db/schema.js';
@@ -33,6 +34,7 @@ export function buildApp(database: ReturnType<typeof openDatabase>, logger = fal
   registerAuth(app, database, authConfig);
   const management = new Management(database.db);
   registerAdminRoutes(app, management);
+  registerBackupRoutes(app, database);
   registerPublicRoutes(app, management, authConfig.publicOrigins ??
     ['http://127.0.0.1:5173', 'http://127.0.0.1:4173', 'http://127.0.0.1:4183']);
   app.addHook('onClose', async () => database.sqlite.close());

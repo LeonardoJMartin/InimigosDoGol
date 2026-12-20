@@ -9,7 +9,7 @@ Group=inimigos-do-gol
 WorkingDirectory=/srv/inimigos-do-gol/current/api
 EnvironmentFile=/etc/inimigos-do-gol/api.env
 Environment=NODE_ENV=production
-ExecStart=/usr/local/bin/node dist/server.js
+ExecStart=/opt/inimigos-do-gol/node/bin/node dist/server.js
 Restart=on-failure
 RestartSec=3
 UMask=0077

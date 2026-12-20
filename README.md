@@ -56,3 +56,5 @@ A gestão disponibiliza login, jogadores, temporadas, escalação manual, regist
 ## Implantação
 
 O [procedimento de publicação](deploy/README.md) descreve a preparação da VPS compartilhada, configuração dos domínios, HTTPS, ativação e recuperação de versões, backup consistente, restauração em ambiente isolado e medições de recursos. Os arquivos do Caddy e systemd estão no diretório `deploy/`.
+
+O administrador pode baixar uma cópia SQLite em **Configurações → Backup manual** e confirmar o armazenamento externo. A gestão alerta quando não há confirmação de uma cópia há mais de 30 dias. O procedimento de recuperação permite restaurar essa cópia em uma VPS nova.

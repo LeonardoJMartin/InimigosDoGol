@@ -30,7 +30,7 @@ test('navegação pública, rota direta e troféus ocultos', async ({ page }) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('navegação de gestão e API na mesma origem', async ({ page }) => {
+test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
   await page.goto(adminUrl);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Acesso à gestão');
   await page.getByLabel('E-mail').fill('qa@example.test');
@@ -46,6 +46,21 @@ test('navegação de gestão e API na mesma origem', async ({ page }) => {
   await navigation.getByRole('link', { name: 'Troféus' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Troféus');
   await expect(page.getByRole('heading', { name: 'Área em preparação' })).toBeVisible();
+  await navigation.getByRole('link', { name: 'Configurações' }).click();
+  await expect(page.getByRole('heading', { name: 'Backup manual' })).toBeVisible();
+  const confirm = page.getByRole('button', { name: 'Confirmar backup externo' });
+  await expect(confirm).toBeDisabled();
+  if (info.project.name === 'desktop') {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'), page.getByRole('link', { name: 'Baixar backup SQLite' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/\.sqlite$/);
+    expect(await download.failure()).toBeNull();
+    await page.getByLabel('Salvei uma cópia do backup fora da VPS.').check();
+    await confirm.click();
+    await expect(page.getByText('Cópia externa confirmada.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Cópia de segurança externa', { exact: true })).toHaveCount(0);
+  }
   const health = await page.request.get(`${adminUrl}/api/health`);
   expect(await health.json()).toEqual({ status: 'ok' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

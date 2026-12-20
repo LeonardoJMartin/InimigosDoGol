@@ -2,6 +2,12 @@ export interface HealthResponse {
   status: 'ok' | 'unavailable';
 }
 
+export interface BackupStatus {
+  lastExternalBackupAt: string | null;
+  overdue: boolean;
+  intervalDays: number;
+}
+
 export type Side = 'A' | 'B';
 export type Format = 4 | 5;
 export type KeeperMode = 'hired' | 'fixed' | 'rotation';

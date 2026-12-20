@@ -5,6 +5,7 @@ import type { Composition, MatchStatus, MatchStrength, PublishedLineup, Position
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),
   trophiesPublic: integer('trophies_public', { mode: 'boolean' }).notNull().default(false),
+  lastExternalBackupAt: text('last_external_backup_at'),
 }, (table) => [
   check('settings_singleton', sql`${table.id} = 1`),
   check('settings_trophies_public_boolean', sql`${table.trophiesPublic} IN (0, 1)`),

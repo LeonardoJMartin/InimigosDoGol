@@ -18,7 +18,7 @@ describe('Fundação do SQLite', () => {
         expect(initial.sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(initial.sqlite.pragma('busy_timeout', { simple: true })).toBe(5000);
         applyMigrations(initial);
-        expect(initial.db.select().from(settings).all()).toEqual([{ id: 1, trophiesPublic: false }]);
+        expect(initial.db.select().from(settings).all()).toEqual([{ id: 1, trophiesPublic: false, lastExternalBackupAt: null }]);
         expect(() => initial.db.insert(settings).values({ id: 2 }).run()).toThrow();
         initial.db.update(settings).set({ trophiesPublic: true }).run();
       } finally {
@@ -27,7 +27,7 @@ describe('Fundação do SQLite', () => {
       const reopened = openDatabase(filename);
       try {
         applyMigrations(reopened);
-        expect(reopened.db.select().from(settings).all()).toEqual([{ id: 1, trophiesPublic: true }]);
+        expect(reopened.db.select().from(settings).all()).toEqual([{ id: 1, trophiesPublic: true, lastExternalBackupAt: null }]);
       } finally {
         reopened.sqlite.close();
       }
