@@ -12,7 +12,7 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 |---|---|---|
 | 0 | Regras de negócio, arquitetura e roadmap revisados | Concluída |
 | 1 | Fundação técnica e identidade visual | Concluída e validada por QA e CI |
-| 2 | Gestão de jogadores, partidas e motor inicial de rating | Validada localmente e aprovada pelo QA, CI pendente |
+| 2 | Gestão de jogadores, partidas e motor inicial de rating | Concluída e validada por QA e CI |
 | 3 | Primeira versão do site público e publicação | Planejada |
 | 4 | Rankings completos, troféus e retrospectiva | Planejada |
 | 5 | Calibração e liberação da escalação inteligente | Planejada |
@@ -94,7 +94,9 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 
 **Revisão QA independente** — a primeira análise identificou vulnerabilidade de autorização com URLs percent-encoded, inconsistências de tempo e modalidade no gol, prévia de escalação, idempotência, snapshots de publicação, lançamento retroativo de inativos e importação do teste E2E. Os achados foram corrigidos e a segunda análise aprovou a implementação sem bloqueios pendentes, com 13 testes Vitest, TypeScript e oito tentativas anônimas por caminhos codificados bloqueadas. A revisão complementar confirmou a preservação do Host pelo proxy Vite e a acessibilidade do seletor de eventos, sem novos bloqueios.
 
-**Validação local** — instalação com lockfile congelado, migrações, lint, TypeScript e builds aprovados. A suíte Vitest passou 13 testes, incluindo ausência, transferência de equipe, gol contra, 0 × 0, assistências, atuações no gol, idempotência, cancelamento, remarcação, histórico entre temporadas e correção atômica. Playwright passou 8 testes em desktop e celular, com registro e correção em 5 × 5 (11 atletas) e 4 × 4 (9 atletas), ambos com rodízio. O pacote de produção local passou na verificação de 254 links internos, migrações e provisionamento de administrador. Os critérios de conclusão foram atendidos localmente; aguarda-se a validação remota.
+**Validação local** — instalação com lockfile congelado, migrações, lint, TypeScript e builds aprovados. A suíte Vitest passou 13 testes, incluindo ausência, transferência de equipe, gol contra, 0 × 0, assistências, atuações no gol, idempotência, cancelamento, remarcação, histórico entre temporadas e correção atômica. Playwright passou 8 testes em desktop e celular, com registro e correção em 5 × 5 (11 atletas) e 4 × 4 (9 atletas), ambos com rodízio. O pacote de produção local passou na verificação de 254 links internos, migrações e provisionamento de administrador. Os critérios de conclusão foram atendidos localmente.
+
+**Validação remota e aprovação final** — o commit b475656 foi publicado na branch main. O [GitHub Actions — execução nº 3](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/50561500823) concluiu com sucesso em 20 de dezembro de 2026 (UTC), com instalação reproduzível, migrações, lint, TypeScript, 13 testes Vitest e 8 testes Playwright aprovados no Linux. O pacote da API passou pela verificação de 253 links internos e pelas migrações, e os artefatos web-public, web-admin e api-linux-x64 foram publicados. Com a aprovação independente do QA e a validação do CI, a Etapa 2 está concluída e liberada para a Etapa 3.
 
 ## Etapa 3 — Primeira versão pública e implantação
 
