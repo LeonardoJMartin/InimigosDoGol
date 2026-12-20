@@ -1,0 +1,33 @@
+{
+  "name": "@idg/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:public": "vite --mode public",
+    "dev:admin": "vite --mode admin",
+    "build": "vite build --mode public && vite build --mode admin",
+    "preview:public": "vite preview --mode public",
+    "preview:admin": "vite preview --mode admin",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.2.0",
+    "@fontsource-variable/inter": "^5.2.0",
+    "@radix-ui/react-slot": "^1.2.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.563.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-router-dom": "^7.12.0",
+    "tailwind-merge": "^3.4.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "tailwindcss": "^4.1.0",
+    "vite": "^7.3.0"
+  }
+}

@@ -1,0 +1,44 @@
+name: Verificações e build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm db:migrate
+      - run: pnpm check
+      - name: Empacotar API para Linux x86-64
+        run: |
+          pnpm --filter @idg/api deploy --prod --legacy --config.hoist=false .artifacts/api
+          node scripts/verify-api-artifact.mjs .artifacts/api
+          DATABASE_PATH="$RUNNER_TEMP/idg-artifact.sqlite" node .artifacts/api/dist/db/migrate.js
+          tar -czf .artifacts/api-linux-x64.tar.gz -C .artifacts/api .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-public
+          path: apps/web/dist/public
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-admin
+          path: apps/web/dist/admin
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-linux-x64
+          path: .artifacts/api-linux-x64.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error

@@ -11,7 +11,7 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 | Etapa | Entrega | Situação |
 |---|---|---|
 | 0 | Regras de negócio, arquitetura e roadmap revisados | Concluída |
-| 1 | Fundação técnica e identidade visual | Planejada |
+| 1 | Fundação técnica e identidade visual | Concluída localmente e revisada por QA |
 | 2 | Gestão de jogadores, partidas e motor inicial de rating | Planejada |
 | 3 | Primeira versão do site público e publicação | Planejada |
 | 4 | Rankings completos, troféus e retrospectiva | Planejada |
@@ -47,13 +47,21 @@ flowchart LR
 
 ## Etapa 1 — Fundação técnica e identidade visual
 
-- [ ] Inicializar os projetos React/Vite e Node.js/Fastify em TypeScript, seguindo a estrutura de repositório definida.
-- [ ] Configurar SQLite, Drizzle, migrações e ambiente local de desenvolvimento.
-- [ ] Configurar verificações, testes e build no GitHub Actions.
-- [ ] Definir escudo, cores, tipografia, layout responsivo e componentes compartilhados.
-- [ ] Preparar os dois espaços de navegação, público e administrativo.
+- [x] Inicializar os projetos React/Vite e Node.js/Fastify em TypeScript, seguindo a estrutura de repositório definida.
+- [x] Configurar SQLite, Drizzle, migrações e ambiente local de desenvolvimento.
+- [x] Configurar verificações, testes e build no GitHub Actions.
+- [x] Definir escudo, cores, tipografia, layout responsivo e componentes compartilhados.
+- [x] Preparar os dois espaços de navegação, público e administrativo.
 
 **Critério de conclusão** — aplicação e testes executáveis localmente, banco inicial criado por migrações e identidade visual definida para as interfaces.
+
+**Resultado da implementação** — monorepo pnpm com builds independentes para o site público e a gestão, API Fastify compartilhada, SQLite com WAL e migração da configuração inicial de visibilidade dos troféus, desabilitada por padrão. Identidade visual definida com escudo IDG, paleta verde e lima, Barlow Condensed e Inter, componentes compartilhados e navegação responsiva. Instruções disponíveis no [README](./README.md).
+
+**Validação local** — instalação com lockfile congelado, migração, lint, verificação de tipos e builds concluídos. Vitest aprovou 3 testes de integração e Playwright aprovou 6 testes de navegação em desktop e celular, incluindo os servidores de desenvolvimento. O critério de conclusão foi atendido localmente. O workflow do GitHub Actions está configurado e sua primeira execução remota dependerá da publicação do código no repositório. A autenticação e as operações administrativas serão entregues na etapa 2.
+
+**Revisão QA** — os três achados da revisão independente foram corrigidos e aprovados na segunda análise. A verificação TypeScript inclui as configurações e os testes de navegador, o CI está configurado para gerar o pacote Linux x86-64 da API com as dependências nativas e verificar a migração no pacote, e a navegação atualiza o título e o foco na troca de páginas. A responsividade foi conferida de 320 a 1440 pixels. A suíte completa passou novamente (3 testes Vitest e 6 Playwright), e o pacote da API foi validado localmente no Windows com migração e health check. A execução remota em Linux continua pendente.
+
+**Revalidação QA** — uma nova rodada independente identificou um link do pacote da API que apontava para o monorepo. O empacotamento foi corrigido e o CI passou a verificar links externos, quebrados e absolutos em Linux antes de compactar o artefato. O pacote corrigido, gerado fora do monorepo no Windows, apresentou 115 links internos, nenhum externo, dependências resolvidas no próprio pacote, migração e health check aprovados. A instalação reproduzível e a suíte completa passaram novamente, com 3 testes Vitest e 6 Playwright. QA aprovou a etapa localmente sem novos achados pendentes. A primeira execução do workflow em Linux continua aguardando a publicação do código.
 
 ## Etapa 2 — Gestão de jogadores, partidas e motor inicial de rating
 

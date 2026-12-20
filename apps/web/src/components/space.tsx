@@ -1,0 +1,37 @@
+import { useEffect, useRef } from 'react';
+import { BrowserRouter, matchPath, Route, Routes, useLocation } from 'react-router-dom';
+import { FoundationPage, Home, NotFound } from './pages';
+import { Shell, type NavigationItem } from './shell';
+
+interface SpaceProps {
+  items: NavigationItem[];
+  admin?: boolean;
+}
+
+function SpaceContent({ items, admin = false }: SpaceProps) {
+  const { pathname } = useLocation();
+  const previousPath = useRef(pathname);
+
+  useEffect(() => {
+    const currentItem = items.find((item) => matchPath({ path: item.path, end: true }, pathname));
+    const spaceTitle = admin ? 'Gestão | Inimigos do Gol' : 'Inimigos do Gol';
+    document.title = currentItem?.path === '/'
+      ? spaceTitle
+      : `${currentItem?.label ?? 'Página indisponível'} | ${spaceTitle}`;
+
+    if (previousPath.current !== pathname) {
+      previousPath.current = pathname;
+      document.getElementById('conteudo')?.focus();
+    }
+  }, [pathname, items, admin]);
+
+  return <Shell items={items} admin={admin}><Routes>
+    <Route path="/" element={<Home items={items} admin={admin} />} />
+    {items.filter((item) => item.path !== '/').map((item) => <Route key={item.path} path={item.path} element={<FoundationPage item={item} admin={admin} />} />)}
+    <Route path="*" element={<NotFound />} />
+  </Routes></Shell>;
+}
+
+export function Space(props: SpaceProps) {
+  return <BrowserRouter><SpaceContent {...props} /></BrowserRouter>;
+}
