@@ -192,4 +192,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ring); outline-
 .public-stats strong { font-size: 1.2rem; }
 .public-score { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: .65rem; background: var(--forest); color: white; padding: 1rem; border-radius: .6rem; }
 .public-score strong { color: var(--lime); font: 700 2rem/1 var(--display); }
+.rating-chart { min-width: 0; width: 100%; height: 220px; }
+.trophy-grid { align-items: start; }
+.trophy-grid .trophy-name { display: block; text-align: left; overflow-wrap: anywhere; }
+.trophy-grid .ranking-list small { font-size: .7rem; color: var(--muted-foreground); }
 @media (max-width: 680px) { .public-marker { min-height: 44px; } .ranking-list li { grid-template-columns: 1.8rem minmax(0, 1fr) auto; gap: .4rem; } .public-score { font-size: .82rem; } }

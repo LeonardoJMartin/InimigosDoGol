@@ -6,6 +6,7 @@ import { Home } from '../components/pages';
 import type { NavigationItem } from '../components/shell';
 import { api } from '../management/api';
 import { RatingInfo } from '../management/players';
+import { KeeperPanel, PairPanel, StatisticInfo, RatingEvolution } from './statistics';
 
 const sides = ['A', 'B'] as const;
 const modeLabels = { hired: 'Goleiro de aluguel', fixed: 'Goleiro fixo do grupo', rotation: 'Revezamento' };
@@ -16,23 +17,27 @@ const points = (value: number | null | undefined) => value == null ? 'Indisponí
 const displayName = (p: PublicPlayer | undefined, id: number) => p ? p.nickname || p.name : '#' + id;
 const metrics = [
   ['games', 'Partidas'], ['wins', 'Vitórias'], ['draws', 'Empates'], ['losses', 'Derrotas'],
-  ['goals', 'Gols'], ['assists', 'Assistências'], ['rating', 'Rating'],
+  ['goals', 'Gols'], ['assists', 'Assistências'], ['rating', 'Rating'], ['scored', 'Gols da equipe'],
+  ['conceded', 'Gols sofridos pela equipe'], ['margin', 'Saldo'], ['goalAverage', 'Média de gols'],
+  ['assistAverage', 'Média de assistências'], ['contributions', 'Participações em gols'], ['contributionAverage', 'Média de participações em gols'],
+  ['pointsRate', 'Aproveitamento'], ['bestWinStreak', 'Melhor sequência de vitórias'], ['ratingChange', 'Evolução do rating'],
 ] as const;
 type Metric = typeof metrics[number][0];
 
-function PublicData({ title, children, filter = true }: { title?: string; children: (data: PublicSeason) => ReactNode; filter?: boolean }) {
+export function PublicData({ title, children, filter = true, annual = false, admin = false }: { title?: string; children: (data: PublicSeason) => ReactNode; filter?: boolean; annual?: boolean; admin?: boolean }) {
   const [search, setSearch] = useSearchParams();
   const { hash } = useLocation();
-  const season = filter ? search.get('temporada') ?? '' : 'all';
+  const requested = search.get('temporada');
+  const season = filter ? (annual && requested === 'all' ? '' : requested ?? '') : 'all';
   const [state, setState] = useState<{ data?: PublicSeason; error?: string; season: string }>({ season });
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let current = true;
-    void api<PublicSeason>('public/season' + (season ? '?season=' + encodeURIComponent(season) : ''))
+    void api<PublicSeason>((admin ? 'admin/statistics' : 'public/season') + (season ? '?season=' + encodeURIComponent(season) : ''))
       .then((data) => { if (current) setState({ data, season }); })
       .catch(() => { if (current) setState({ error: 'Não foi possível carregar as informações.', season }); });
     return () => { current = false; };
-  }, [season, retry]);
+  }, [season, retry, admin]);
   const data = state.season === season ? state.data : undefined;
   useEffect(() => {
     if (data && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
@@ -41,7 +46,7 @@ function PublicData({ title, children, filter = true }: { title?: string; childr
     {data && <>{filter && <label className="public-filter">Temporada
       <select value={String(data.season)} onChange={(e) => setSearch((previous) => {
         const next = new URLSearchParams(previous); next.set('temporada', e.target.value); return next;
-      })}><option value="all">Todo o histórico</option>
+      })}>{!annual && <option value="all">Todo o histórico</option>}
         {data.seasons.map((year) => <option key={year}>{year}</option>)}
         {data.season !== 'all' && !data.seasons.includes(data.season) && <option>{data.season}</option>}
       </select></label>}{children(data)}</>}
@@ -129,14 +134,16 @@ export function LineupsPage() {
   }}</PublicData>;
 }
 function StatValue({ stats, metric }: { stats: PublicStatistics; metric: Metric }) {
-  return <>{metric === 'rating' ? <>{points(stats.rating)} {stats.provisional && <small className="public-badge">Provisório</small>}</> : stats[metric]}</>;
+  const value = stats[metric];
+  return <>{metric === 'rating' ? <>{points(stats.rating)} {stats.provisional && <small className="public-badge">Provisório</small>}</> :
+    value === null ? 'Indisponível' : metric === 'pointsRate' ? points(value) + '%' : Number.isInteger(value) ? value : points(value)}</>;
 }
 export function RankingsPage() {
   const [metric, setMetric] = useState<Metric>('rating');
   return <PublicData title="Ranking">{(data) => {
-    const ranked = data.players.filter((p) => p.statistics.games > 0 || (metric === 'rating' && p.active &&
-      (data.season === 'all' || data.season === data.currentSeason))).sort((a, b) => b.statistics[metric] - a.statistics[metric] || a.name.localeCompare(b.name));
-    return <div className="public-stack"><Calibration data={data} /><RatingInfo model={data.model} />
+    const ranked = data.players.filter((p) => p.statistics[metric] !== null && (p.statistics.games > 0 || (metric === 'rating' && p.active &&
+      (data.season === 'all' || data.season === data.currentSeason)))).sort((a, b) => (b.statistics[metric] ?? 0) - (a.statistics[metric] ?? 0) || a.name.localeCompare(b.name));
+    return <div className="public-stack"><Calibration data={data} /><RatingInfo model={data.model} /><StatisticInfo />
       <label className="public-filter">Classificação por<select value={metric} onChange={(e) => setMetric(e.target.value as Metric)}>
         {metrics.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       {ranked.length ? <Card className="management-card"><ol className="ranking-list">{ranked.map((p) =>
@@ -144,6 +151,7 @@ export function RankingsPage() {
           <div><Link className="public-link" to={playerPath(p.id, data.season)}>{p.name}{p.nickname && ' (' + p.nickname + ')'}</Link>
             <p className="muted">{p.statistics.games} partidas · {p.active ? 'Ativo' : 'Inativo'}</p></div>
           <strong><StatValue stats={p.statistics} metric={metric} /></strong></li>)}</ol></Card> : <Empty>Nenhum jogador com dados neste período.</Empty>}
+      <KeeperPanel data={data} /><PairPanel data={data} />
     </div>;
   }}</PublicData>;
 }
@@ -160,8 +168,10 @@ export function PublicPlayersPage() {
       <Card className="management-card"><div className="row">{player.photo && <img className="avatar" src={player.photo} alt="" referrerPolicy="no-referrer" />}
         <div><h2>{player.name}{player.nickname && ' (' + player.nickname + ')'}</h2><p className="muted">{player.active ? 'Ativo' : 'Inativo'} · {player.positions.join(' / ') || 'Posições não informadas'}</p></div></div>
         <div className="public-stats">{metrics.map(([metric, label]) => <div key={metric}><span>{label} do período</span><strong><StatValue stats={player.statistics} metric={metric} /></strong></div>)}</div>
-        <p>Rating atual: {points(player.rating)} {player.provisional && '· Provisório'}</p><Calibration data={data} /><RatingInfo model={data.model} />
-      </Card><Card className="management-card"><h2>Histórico de partidas e rating</h2>{player.history.length ? [...player.history].reverse().map((entry) => {
+        <p>Forma recente · {player.statistics.recent.length ? player.statistics.recent.map((v) => ({ win: 'V', draw: 'E', loss: 'D' })[v]).join(' · ') : 'Indisponível'}</p>
+        <p>Rating atual: {points(player.rating)} {player.provisional && '· Provisório'}</p><Calibration data={data} /><RatingInfo model={data.model} /><StatisticInfo />
+      </Card><RatingEvolution player={player} /><KeeperPanel data={data} playerId={player.id} /><PairPanel data={data} playerId={player.id} />
+      <Card className="management-card"><h2>Histórico de partidas e rating</h2>{player.history.length ? [...player.history].reverse().map((entry) => {
         const match = data.matches.find((m) => m.id === entry.matchId);
         const participant = match?.played?.participants.find((p) => p.player === player.id);
         return <div className="record" key={entry.matchId}><Link className="public-link" to={'/partidas?temporada=' + data.season + '#partida-' + entry.matchId}>{date(entry.date)}</Link>

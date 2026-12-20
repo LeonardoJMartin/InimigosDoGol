@@ -10,7 +10,7 @@ interface SpaceProps {
   notice?: ReactNode;
 }
 
-function SpaceContent({ items, admin = false, pages = {}, notice }: SpaceProps) {
+export function SpaceContent({ items, admin = false, pages = {}, notice }: SpaceProps) {
   const { pathname } = useLocation();
   const previousPath = useRef(pathname);
 

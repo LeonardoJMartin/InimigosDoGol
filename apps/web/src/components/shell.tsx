@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Link, NavLink, useSearchParams } from 'react-router-dom';
+import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom';
 import { Crest } from './crest';
 
 export interface NavigationItem {
@@ -16,7 +16,10 @@ export function currentSeason() {
 
 export function Shell({ items, admin = false, children }: { items: NavigationItem[]; admin?: boolean; children: ReactNode }) {
   const [search] = useSearchParams();
-  const filter = admin ? null : search.get('temporada');
+  const { pathname } = useLocation();
+  const annual = pathname === '/trofeus' || pathname === '/retrospectiva';
+  const selected = search.get('temporada');
+  const filter = (admin && !annual) || (annual && selected === 'all') ? null : selected;
   const label = filter === 'all' ? 'Todo o histórico' : 'Temporada ' + (filter && /^\d{4}$/.test(filter) && Number(filter) >= 2027 ? filter : currentSeason());
   return (
     <div className="site min-h-screen flex flex-col">

@@ -14,7 +14,7 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 | 1 | Fundação técnica e identidade visual | Concluída e validada por QA e CI |
 | 2 | Gestão de jogadores, partidas e motor inicial de rating | Concluída e validada por QA e CI |
 | 3 | Primeira versão do site público e publicação | API implantada internamente na VPS, publicação externa pendente |
-| 4 | Rankings completos, troféus e retrospectiva | Planejada |
+| 4 | Rankings completos, troféus e retrospectiva | Implementada e aprovada localmente pelo QA, CI e implantação pendentes |
 | 5 | Calibração e liberação da escalação inteligente | Planejada |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
@@ -145,16 +145,24 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 
 Estas funcionalidades utilizam os dados coletados desde o lançamento inicial e poderão ser entregues durante a coleta semanal. A classificação dos troféus Craque e Revelação depende do motor inicial de rating concluído na etapa 2.
 
-- [ ] Completar indicadores individuais, aproveitamento, médias, saldos, sequências e evolução.
-- [ ] Implementar classificação e estatísticas específicas de goleiros.
-- [ ] Aplicar os critérios distintos para atuações completas e parciais no gol, partidas disputadas na linha, elegibilidade mínima e falta de amostra.
-- [ ] Implementar estatísticas de duplas e confrontos diretos.
-- [ ] Implementar os 18 troféus simbólicos, respectivos rankings, elegibilidade e primeiros lugares compartilhados.
-- [ ] Implementar a configuração de divulgação na área de gestão, desabilitada por padrão, aplicando-a também na API pública.
-- [ ] Exibir os critérios de cada troféu e dos indicadores relevantes por meio de ações de informação.
-- [ ] Implementar a retrospectiva individual e o histórico por temporada, respeitando a visibilidade dos troféus.
+- [x] Completar indicadores individuais, aproveitamento, médias, saldos, sequências e evolução.
+- [x] Implementar classificação e estatísticas específicas de goleiros.
+- [x] Aplicar os critérios distintos para atuações completas e parciais no gol, partidas disputadas na linha, elegibilidade mínima e falta de amostra.
+- [x] Implementar estatísticas de duplas e confrontos diretos.
+- [x] Implementar os 18 troféus simbólicos, respectivos rankings, elegibilidade e primeiros lugares compartilhados.
+- [x] Implementar a configuração de divulgação na área de gestão, desabilitada por padrão, aplicando-a também na API pública.
+- [x] Exibir os critérios de cada troféu e dos indicadores relevantes por meio de ações de informação.
+- [x] Implementar a retrospectiva individual e o histórico por temporada, respeitando a visibilidade dos troféus.
 
 **Critério de conclusão** — as classificações são recalculáveis a partir das partidas finalizadas e os troféus são consultáveis exclusivamente na gestão enquanto a divulgação pública estiver desabilitada.
+
+**Autorização de início** — em 20 de dezembro de 2026, o responsável autorizou iniciar a Etapa 4 e implantá-la no ambiente interno da Oracle. As Etapas 1 e 2 estão concluídas e aprovadas pelo QA e CI. A Etapa 3 tem QA, CI, implantação interna, medição e restauração aprovados; continua aberta pela pendência de domínio registrado, Caddy, HTTPS e publicação externa.
+
+**Resultado da implementação** — cálculo centralizado das estatísticas a partir das partidas efetivamente finalizadas, com filtros anuais e histórico completo, indicadores de linha e gol, duplas e confrontos pela equipe de referência, gráficos de evolução do rating e retrospectiva anual. Os 18 rankings seguem as amostras mínimas, valores sem arredondamento para empate e referência de abertura ajustada ao fim do período provisório para Revelação. A configuração já existente controla as consultas públicas, com divulgação inicialmente desabilitada, e mantém o cálculo disponível na gestão. Os indicadores exclusivos dos troféus ficam no domínio de negócio. O esquema SQLite e o motor de rating permanecem compatíveis com os dados anteriores.
+
+**Revisão QA independente** — aprovadas as correções dos achados de exposição de métricas exclusivas de troféus e identificação da temporada nos cabeçalhos. Os seis testes focados foram aprovados na revalidação, abrangendo elegibilidade, empates, troca de equipe, gol do prejuízo, goleiros parciais, cancelamento, correção retroativa e autorização. Nenhum bloqueio de código pendente.
+
+**Validação local** — instalação reproduzível com lockfile congelado, migrações, lint, TypeScript, builds, 22 testes Vitest e 8 testes Playwright aprovados, incluindo interface em desktop e celular, ativação e revogação da visibilidade, backups, restauração e preservação do rating. O gráfico de evolução é carregado sob demanda. O critério de conclusão foi atendido localmente, sujeito à aprovação remota e operacional.
 
 ## Etapa 5 — Coleta, calibração e escalação inteligente
 

@@ -5,6 +5,7 @@ import { openDatabase } from '../src/db/client.js';
 import { applyMigrations } from '../src/db/migrations.js';
 import { Management } from '../src/domain/service.js';
 import { provisionAdmin } from '../src/auth.js';
+import { statistics } from '../src/domain/statistics.js';
 
 const origin = 'https://gestao.inimigosdogol.com.br';
 const publicOrigin = 'https://inimigosdogol.com.br';
@@ -96,5 +97,81 @@ it('separa domínios, origens e operações mesmo com sessão válida e mantém 
   expect((await app.inject({ url: '/api/public/season', headers: { host: publicHost, origin: 'https://example.test' } })).statusCode).toBe(403);
   expect((await app.inject({ method: 'POST', url: '/api/public/season', headers: { host: publicHost } })).statusCode).toBe(404);
   expect((await app.inject({ url: '/api/public/trophies', headers: { host: publicHost } })).statusCode).toBe(404);
+  const unpublished = await read();
+  expect(unpublished).not.toHaveProperty('trophies');
+  expect(unpublished.players[0]?.statistics).not.toHaveProperty('losingGoals');
+  expect(unpublished.players[0]?.statistics).not.toHaveProperty('bestDrought');
+  expect((await app.inject({ url: '/api/admin/statistics', headers: { host: adminHost } })).statusCode).toBe(401);
+  const hidden = await app.inject({ url: '/api/admin/statistics?season=2027', headers: { host: adminHost, cookie } });
+  expect(hidden.json<PublicSeason>().trophies).toHaveLength(18);
+  const settingsUrl = '/api/admin/visibility';
+  expect((await app.inject({ method: 'PUT', url: settingsUrl, headers: { host: publicHost, cookie }, payload: { trophiesPublic: true } })).statusCode).toBe(403);
+  expect((await app.inject({ method: 'PUT', url: settingsUrl, headers: { host: adminHost, origin, cookie }, payload: { trophiesPublic: true } })).statusCode).toBe(200);
+  expect((await read()).trophies).toHaveLength(18);
+  expect((await app.inject({ url: '/api/public/trophies?season=2027', headers: { host: publicHost } })).json().trophies).toHaveLength(18);
+  expect((await app.inject({ method: 'PUT', url: settingsUrl, headers: { host: adminHost, origin, cookie }, payload: { trophiesPublic: false } })).statusCode).toBe(200);
+  expect(await read()).not.toHaveProperty('trophies');
+  expect((await app.inject({ url: '/api/public/trophies?season=2027', headers: { host: publicHost } })).statusCode).toBe(404);
   expect((await app.inject({ url: '/api/public/season?season=invalid', headers: { host: publicHost } })).statusCode).toBe(400);
+});
+
+it('calcula os 18 troféus, amostras, empates, rodízio e recálculo entre temporadas', async () => {
+  management.setTrophiesPublic(true);
+  const matches = Array.from({ length: 15 }, (_, index) => management.saveMatch({ ...input,
+    date: `2027-01-${String(index + 1).padStart(2, '0')}`, status: 'finalized', result }));
+  const data = await read();
+  const trophy = (id: string) => data.trophies!.find((entry) => entry.id === id)!;
+  expect(data.trophies).toHaveLength(18);
+  expect(data.players.find((p) => p.id === 2)?.statistics).toMatchObject({ games: 15, goals: 15, assists: 15, scored: 30, conceded: 15,
+    margin: 15, goalAverage: 1, assistAverage: 1, contributions: 30, pointsRate: 100, bestWinStreak: 15 });
+  expect(data.players.find((p) => p.id === 5)?.goalkeeper).toMatchObject({ games: 15, fullGames: 15, conceded: 30, fullAverage: 2, average60: 2, cleanSheets: 0, pointsRate: 0 });
+  expect(trophy('goleador').entries.filter((entry) => entry.place === 1).map((entry) => entry.players)).toEqual([[1], [2]]);
+  const leaders = (id: string) => trophy(id).entries.filter((entry) => entry.place === 1).map((entry) => entry.players);
+  expect(leaders('garcom')).toEqual([[2]]);
+  expect(leaders('vencedor')).toEqual([[1], [2], [3], [4]]);
+  expect(leaders('matador')).toEqual([[1], [2]]);
+  expect(leaders('presenca')).toHaveLength(8);
+  expect(leaders('inimigo')).toEqual([[3], [4], [6], [7], [8]]);
+  expect(leaders('importante')).toEqual([[5], [6], [7], [8]]);
+  expect(leaders('pe-frio')).toEqual([[5], [6], [7], [8]]);
+  expect(leaders('garcom-ferias')).toEqual([[1], [3], [4], [6], [7], [8]]);
+  expect(leaders('mao-alface')).toEqual([[5]]);
+  expect(leaders('dupla-zica')).toHaveLength(6);
+  expect(leaders('jejum')).toEqual([[3], [4], [6], [7], [8]]);
+  expect(leaders('prejuizo')).toHaveLength(8);
+  expect(leaders('empate')).toHaveLength(8);
+  expect(trophy('muralha').entries).toEqual([{ players: [5], value: 2, place: 1, sample: 15 }]);
+  expect(trophy('inimigo').entries.some((entry) => entry.players.includes(5))).toBe(false);
+  expect(trophy('melhor-dupla').entries.filter((entry) => entry.place === 1)).toHaveLength(6);
+  expect(data.pairs.find((pair) => pair.players.join(':') === '2:5')).toMatchObject({ together: { games: 0 }, against: { games: 15, firstWins: 15 } });
+  expect(trophy('revelacao').entries.find((entry) => entry.players[0] === 2)?.value).toBeCloseTo(matches[14]!.ratings.find((r) => r.player === 2)!.after - matches[4]!.ratings.find((r) => r.player === 2)!.after);
+  const next = management.saveMatch({ ...input, date: '2028-01-01', status: 'finalized', result });
+  expect((await read('2028')).players.find((p) => p.id === 2)?.statistics.games).toBe(1);
+  expect((await read('2028')).trophies?.find((t) => t.id === 'craque')?.entries).toEqual([]);
+  management.saveMatch({ ...input, date: matches[0]!.date, status: 'cancelled' }, matches[0]!.id);
+  expect((await read()).trophies?.find((t) => t.id === 'craque')?.entries).toEqual([]);
+  expect((await read('2028')).players.find((p) => p.id === 2)?.history[0]?.before).not.toBe(next.ratings.find((r) => r.player === 2)?.before);
+});
+
+it('registra gols atribuíveis e amostras parciais com duração e atribuição completas', async () => {
+  const partial: Result = { ...result, keepers: [{ player: 1, side: 'A', full: false, minutes: 30 }],
+    goals: result.goals.map((goal) => goal.side === 'B' ? { ...goal, concededBy: 1 } : goal) };
+  management.saveMatch({ ...input, status: 'finalized', result: partial });
+  management.saveMatch({ ...input, date: '2027-01-06', status: 'finalized', result: { ...partial, goals: result.goals } });
+  const player = (await read()).players.find((p) => p.id === 1)!;
+  expect(statistics(management.players(), management.matches(), 2027).trophyMetrics.get(1)?.lineGames).toBe(2);
+  expect(player.goalkeeper).toMatchObject({ games: 2, partialGames: 2, fullGames: 0, conceded: 1, fullAverage: null, measuredMinutes: 30, average60: 2, cleanSheets: 0 });
+  expect(player.goalkeeper.history.map((entry) => entry.average60)).toEqual([2, null]);
+});
+
+it('atribui gol do prejuízo à equipe do evento e mantém sequências após cancelamento', async () => {
+  management.setTrophiesPublic(true);
+  const switched = { ...result, goals: result.goals.map((goal, index) => index === 2 ? { ...goal, own: false } : goal) };
+  management.saveMatch({ ...input, status: 'finalized', result: switched });
+  management.saveMatch({ ...input, date: '2027-01-06', status: 'cancelled' });
+  management.saveMatch({ ...input, date: '2027-01-07', status: 'finalized', result });
+  const data = await read();
+  const player = data.players.find((p) => p.id === 2)!;
+  expect(player.statistics).toMatchObject({ games: 2, goals: 3, wins: 2, bestWinStreak: 2, recent: ['win', 'win'] });
+  expect(data.trophies?.find((t) => t.id === 'prejuizo')?.entries[0]).toMatchObject({ players: [2], place: 1, value: 1 });
 });

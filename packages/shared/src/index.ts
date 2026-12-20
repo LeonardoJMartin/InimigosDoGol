@@ -141,6 +141,44 @@ export interface PublicStatistics {
   assists: number;
   rating: number;
   provisional: boolean;
+  scored: number;
+  conceded: number;
+  margin: number;
+  goalAverage: number | null;
+  assistAverage: number | null;
+  contributions: number;
+  contributionAverage: number | null;
+  pointsRate: number | null;
+  recent: Outcome[];
+  bestWinStreak: number;
+  ratingChange: number | null;
+}
+export type Outcome = 'win' | 'draw' | 'loss';
+export interface KeeperStatistics {
+  games: number;
+  fullGames: number;
+  partialGames: number;
+  conceded: number;
+  completeConceded: number;
+  fullAverage: number | null;
+  average60: number | null;
+  measuredMinutes: number;
+  pointsRate: number | null;
+  cleanSheets: number;
+  history: { matchId: number; date: string; side: Side; full: boolean; minutes: number | null; conceded: number; average60: number | null }[];
+}
+export interface PairStatistics {
+  players: [number, number];
+  together: { games: number; wins: number; draws: number; losses: number; pointsRate: number | null; matchIds: number[] };
+  against: { games: number; firstWins: number; draws: number; secondWins: number; matchIds: number[] };
+}
+export interface TrophyRanking {
+  id: string;
+  name: string;
+  criterion: string;
+  eligibility: string;
+  unit: string;
+  entries: { players: number[]; value: number; place: number; sample: number }[];
 }
 export interface PublicLineup {
   date: string;
@@ -162,6 +200,7 @@ export interface PublicMatch {
 }
 export interface PublicPlayerSummary extends PublicPlayer {
   statistics: PublicStatistics;
+  goalkeeper: KeeperStatistics;
   history: { matchId: number; date: string; before: number; after: number }[];
 }
 export interface PublicSeason {
@@ -172,4 +211,7 @@ export interface PublicSeason {
   validMatches: number;
   players: PublicPlayerSummary[];
   matches: PublicMatch[];
+  pairs: PairStatistics[];
+  trophiesPublic: boolean;
+  trophies?: TrophyRanking[];
 }

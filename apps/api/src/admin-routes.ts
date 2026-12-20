@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Management } from './domain/service.js';
 import { DomainError, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
 import { model } from './domain/rating.js';
+import { seasonData, seasonQuery } from './public-routes.js';
 
 const routeId = z.object({ id: z.coerce.number().int().positive() });
 
@@ -27,4 +28,7 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
     return { strength, model, validMatches };
   });
   app.get('/api/admin/model', () => model);
+  app.get('/api/admin/statistics', (request) => seasonData(management, seasonQuery.parse(request.query).season, true));
+  app.get('/api/admin/visibility', () => ({ trophiesPublic: management.trophiesPublic() }));
+  app.put('/api/admin/visibility', (request) => management.setTrophiesPublic(z.object({ trophiesPublic: z.boolean() }).strict().parse(request.body).trophiesPublic));
 }

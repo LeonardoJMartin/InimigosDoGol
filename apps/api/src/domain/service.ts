@@ -1,7 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import type { Composition, Match, MatchInput, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
-import { matches, matchPlayers, players, ratingHistory, seasons } from '../db/schema.js';
+import { matches, matchPlayers, players, ratingHistory, seasons, settings } from '../db/schema.js';
 import { evaluate, model, strength } from './rating.js';
 import { DomainError, validateComposition, validateMatch } from './validation.js';
 
@@ -18,6 +18,13 @@ function initialPlayers(rows: PlayerRow[]) {
 
 export class Management {
   constructor(private db: Database) {}
+
+  trophiesPublic() { return this.db.select().from(settings).where(eq(settings.id, 1)).get()!.trophiesPublic; }
+
+  setTrophiesPublic(trophiesPublic: boolean) {
+    this.db.update(settings).set({ trophiesPublic }).where(eq(settings.id, 1)).run();
+    return { trophiesPublic: this.trophiesPublic() };
+  }
 
   players() { return this.db.select().from(players).orderBy(asc(players.name), asc(players.id)).all().map(playerView); }
 

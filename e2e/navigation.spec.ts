@@ -45,7 +45,7 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
   await expect(page.getByRole('main')).toBeFocused();
   await navigation.getByRole('link', { name: 'Troféus' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Troféus');
-  await expect(page.getByRole('heading', { name: 'Área em preparação' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Goleador do Ano' })).toBeVisible();
   await navigation.getByRole('link', { name: 'Configurações' }).click();
   await expect(page.getByRole('heading', { name: 'Backup manual' })).toBeVisible();
   const confirm = page.getByRole('button', { name: 'Confirmar backup externo' });
@@ -60,6 +60,23 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
     await confirm.click();
     await expect(page.getByText('Cópia externa confirmada.', { exact: true })).toBeVisible();
     await expect(page.getByText('Cópia de segurança externa', { exact: true })).toHaveCount(0);
+    const toggle = page.getByLabel('Divulgar troféus no site público');
+    const visitor = await page.context().newPage();
+    try {
+      await toggle.check();
+      await expect(page.getByText('Divulgação pública habilitada.', { exact: true })).toBeVisible();
+      await visitor.goto(publicUrl + '/trofeus');
+      await expect(visitor.getByRole('heading', { name: 'Goleador do Ano' })).toBeVisible();
+      await expect(visitor.getByRole('navigation').getByRole('link', { name: 'Troféus' })).toBeVisible();
+      await visitor.goto(publicUrl + '/retrospectiva');
+      await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Retrospectiva');
+    } finally {
+      await toggle.uncheck();
+      await expect(page.getByText('Divulgação pública desabilitada.', { exact: true })).toBeVisible();
+    }
+    await visitor.goto(publicUrl + '/trofeus');
+    await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Página indisponível');
+    await visitor.close();
   }
   const health = await page.request.get(`${adminUrl}/api/health`);
   expect(await health.json()).toEqual({ status: 'ok' });
