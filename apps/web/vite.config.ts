@@ -8,7 +8,7 @@ const fromWeb = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 export default defineConfig(({ mode }) => {
   const admin = mode === 'admin';
   const space = admin ? 'admin' : 'public';
-  const proxy = { '/api': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000' };
+  const proxy = { '/api': { target: process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000', changeOrigin: false } };
 
   return {
     root: fromWeb(`./entries/${space}`),

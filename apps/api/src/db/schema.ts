@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { check, integer, sqliteTable } from 'drizzle-orm/sqlite-core';
+import { check, integer, real, sqliteTable, text, primaryKey } from 'drizzle-orm/sqlite-core';
+import type { Composition, MatchStatus, MatchStrength, PublishedLineup, Position, RatingModel, RatingSnapshot, Result } from '@idg/shared';
 
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),
@@ -8,3 +9,73 @@ export const settings = sqliteTable('settings', {
   check('settings_singleton', sql`${table.id} = 1`),
   check('settings_trophies_public_boolean', sql`${table.trophiesPublic} IN (0, 1)`),
 ]);
+
+export const user = sqliteTable('user', {
+  id: text('id').primaryKey(), name: text('name').notNull(), email: text('email').notNull().unique(),
+  emailVerified: integer('emailVerified', { mode: 'boolean' }).notNull(),
+  image: text('image'), createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
+});
+export const session = sqliteTable('session', {
+  id: text('id').primaryKey(), token: text('token').unique().notNull(),
+  expiresAt: integer('expiresAt', { mode: 'timestamp_ms' }).notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
+  ipAddress: text('ipAddress'), userAgent: text('userAgent'),
+  userId: text('userId').notNull().references(() => user.id, { onDelete: 'cascade' }),
+});
+export const account = sqliteTable('account', {
+  id: text('id').primaryKey(), accountId: text('accountId').notNull(), providerId: text('providerId').notNull(),
+  userId: text('userId').notNull().references(() => user.id, { onDelete: 'cascade' }),
+  accessToken: text('accessToken'), refreshToken: text('refreshToken'), idToken: text('idToken'),
+  accessTokenExpiresAt: integer('accessTokenExpiresAt', { mode: 'timestamp_ms' }),
+  refreshTokenExpiresAt: integer('refreshTokenExpiresAt', { mode: 'timestamp_ms' }),
+  scope: text('scope'), password: text('password'),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
+});
+export const verification = sqliteTable('verification', {
+  id: text('id').primaryKey(), identifier: text('identifier').notNull(), value: text('value').notNull(),
+  expiresAt: integer('expiresAt', { mode: 'timestamp_ms' }).notNull(),
+  createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
+});
+export const administrators = sqliteTable('administrators', {
+  userId: text('user_id').primaryKey().references(() => user.id, { onDelete: 'cascade' }),
+});
+export const players = sqliteTable('players', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(), nickname: text('nickname').notNull(), photo: text('photo').notNull(),
+  positions: text('positions', { mode: 'json' }).$type<Position[]>().notNull(),
+  hired: integer('hired', { mode: 'boolean' }).notNull(),
+  active: integer('active', { mode: 'boolean' }).notNull(),
+  rating: real('rating').notNull().default(50),
+  keeperRating: real('keeper_rating'),
+  appearances: integer('appearances').notNull().default(0),
+});
+export const seasons = sqliteTable('seasons', { year: integer('year').primaryKey() });
+export const matches = sqliteTable('matches', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  requestKey: text('request_key').unique(),
+  date: text('date').notNull(),
+  season: integer('season').notNull().references(() => seasons.year),
+  status: text('status').$type<MatchStatus>().notNull(),
+  selected: text('selected', { mode: 'json' }).$type<number[]>().notNull(),
+  planned: text('planned', { mode: 'json' }).$type<Composition>().notNull(),
+  result: text('result', { mode: 'json' }).$type<Result>(),
+  cancellation: text('cancellation').notNull(),
+  published: text('published', { mode: 'json' }).$type<PublishedLineup>(),
+  lastPublished: text('last_published', { mode: 'json' }).$type<PublishedLineup>(),
+  effectiveStrength: text('effective_strength', { mode: 'json' }).$type<MatchStrength>(),
+  model: text('model', { mode: 'json' }).$type<RatingModel>(),
+  recalculatedAt: text('recalculated_at'),
+});
+export const matchPlayers = sqliteTable('match_players', {
+  matchId: integer('match_id').notNull().references(() => matches.id, { onDelete: 'cascade' }),
+  playerId: integer('player_id').notNull().references(() => players.id),
+}, (table) => [primaryKey({ columns: [table.matchId, table.playerId] })]);
+export const ratingHistory = sqliteTable('rating_history', {
+  matchId: integer('match_id').notNull().references(() => matches.id, { onDelete: 'cascade' }),
+  playerId: integer('player_id').notNull().references(() => players.id),
+  snapshot: text('snapshot', { mode: 'json' }).$type<RatingSnapshot>().notNull(),
+}, (table) => [primaryKey({ columns: [table.matchId, table.playerId] })]);

@@ -1,9 +1,13 @@
 import Fastify from 'fastify';
+import { randomBytes } from 'node:crypto';
+import { registerAuth, type AuthConfig } from './auth.js';
+import { Management } from './domain/service.js';
+import { registerAdminRoutes } from './admin-routes.js';
 import type { HealthResponse } from '@idg/shared';
 import type { openDatabase } from './db/client.js';
 import { settings } from './db/schema.js';
 
-export function buildApp(database: ReturnType<typeof openDatabase>, logger = false) {
+export function buildApp(database: ReturnType<typeof openDatabase>, logger = false, authConfig: AuthConfig = { origin: 'http://127.0.0.1:5174', secret: randomBytes(32).toString('hex'), trustedOrigins: [] }) {
   const app = Fastify({ logger });
 
   app.get<{ Reply: HealthResponse }>('/api/health', {
@@ -25,6 +29,8 @@ export function buildApp(database: ReturnType<typeof openDatabase>, logger = fal
     }
   });
 
+  registerAuth(app, database, authConfig);
+  registerAdminRoutes(app, new Management(database.db));
   app.addHook('onClose', async () => database.sqlite.close());
   return app;
 }

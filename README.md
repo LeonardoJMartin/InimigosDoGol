@@ -20,6 +20,20 @@ pnpm dev
 
 Os dois frontends encaminham `/api` à mesma API durante o desenvolvimento. O banco é criado em `data/inimigos-do-gol.sqlite`, com migrações automáticas na inicialização da API. Para alterar as configurações, copie `apps/api/.env.example` para `apps/api/.env`. Caso altere a porta da API, ajuste também a variável de ambiente `API_PROXY_TARGET` ao iniciar o frontend.
 
+## Conta administrativa
+
+A gestão utiliza Better Auth com cadastro público desabilitado. Antes do primeiro acesso, configure no ambiente da API um segredo aleatório estável com pelo menos 32 caracteres (`BETTER_AUTH_SECRET`) e as credenciais iniciais (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, no mínimo 12 caracteres). Execute uma vez:
+
+```sh
+pnpm --filter @idg/api admin:provision
+```
+
+Após criar a conta, retire as credenciais iniciais do ambiente e preserve o segredo da sessão. Entre pela área de gestão. Em produção, configure `ADMIN_ORIGIN` com a origem HTTPS da gestão; o proxy deverá preservar o cabeçalho Host. O domínio público não tem acesso às rotas administrativas.
+
+O cadastro esportivo é independente da conta de acesso. Fotografias enviadas pela gestão são opcionais e persistidas no banco SQLite (até 350 KB por foto no formulário), incluindo-as no backup consistente do banco. Identificadores de jogadores e partidas são permanentes.
+
+Na gestão, selecione os nomes da lista do WhatsApp, atribua equipes e modalidade do gol, salve em preparação ou confirme a escalação. Para registrar um resultado, informe a composição efetiva, placar, gols e atuações identificadas no gol. Uma correção válida atualiza toda a evolução cronológica. O motor versão 1.0.0 está em calibração; as telas mostram o cálculo atual e o sorteio inteligente permanece indisponível.
+
 ## Verificação
 
 ```sh
@@ -27,9 +41,9 @@ pnpm exec playwright install chromium
 pnpm check
 ```
 
-`check` executa lint, verificação TypeScript, Vitest, build e Playwright. Os testes de navegador usam os builds locais e os servidores Vite de desenvolvimento em portas reservadas (3100, 4173, 4174, 4183 e 4184), com banco separado em `data/e2e.sqlite`.
+`check` executa lint, verificação TypeScript, Vitest, build e Playwright. Os testes de navegador usam os builds locais e os servidores Vite de desenvolvimento em portas reservadas (3100, 4173, 4174, 4183 e 4184), com banco de teste separado por execução em `data/e2e-<pid>.sqlite` e conta temporária provisionada automaticamente.
 
-Os builds são gerados em `apps/web/dist/public`, `apps/web/dist/admin` e `apps/api/dist`. A API compilada pode ser executada com `pnpm --filter @idg/api start`. O GitHub Actions gera um pacote Linux x86-64 da API com o código compilado, as migrações e as dependências de produção. Antes de compactá-lo, verifica se os links das dependências permanecem dentro do pacote e testa a migração diretamente nele. A configuração de implantação e autenticação segue as etapas previstas no roadmap.
+Os builds são gerados em `apps/web/dist/public`, `apps/web/dist/admin` e `apps/api/dist`. A API compilada pode ser executada com `pnpm --filter @idg/api start`. O GitHub Actions gera um pacote Linux x86-64 da API com o código compilado, as migrações e as dependências de produção. Antes de compactá-lo, verifica se os links das dependências permanecem dentro do pacote e testa a migração diretamente nele. A configuração de implantação segue as etapas previstas no roadmap.
 
 Para gerar uma migração após modificar o esquema Drizzle, execute `pnpm db:generate`, revise e versione os arquivos em `apps/api/drizzle`, então execute `pnpm db:migrate`.
 
@@ -37,4 +51,4 @@ Para gerar uma migração após modificar o esquema Drizzle, execute `pnpm db:ge
 
 O escudo IDG combina a sigla do grupo, listras esportivas e contorno em lima. A paleta parte de verde-floresta (`#132C25`), verde-quadra (`#24503D`), lima (`#CBE564`) e branco quente (`#F4F5EF`). Barlow Condensed é usada nos títulos e Inter no conteúdo. As fontes são servidas localmente pelo build. Ambas as interfaces compartilham escudo, navegação, botões, cartões e estilos responsivos.
 
-As interfaces da fundação contêm a estrutura de navegação. O banco inicial contém a configuração de divulgação de troféus, desabilitada por padrão. As funcionalidades esportivas e o login administrativo serão implementados na etapa 2 e nas entregas subsequentes.
+A gestão disponibiliza login, jogadores, temporadas, escalação manual, registro e correção de partidas e histórico de avaliações. O site público conserva a estrutura visual da fundação para a próxima etapa. A divulgação de troféus segue desabilitada.

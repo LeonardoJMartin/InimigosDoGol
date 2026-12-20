@@ -2,10 +2,14 @@
   "name": "@idg/api",
   "private": true,
   "type": "module",
-  "files": ["dist", "drizzle"],
+  "files": [
+    "dist",
+    "drizzle"
+  ],
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
+    "admin:provision": "tsx src/provision-admin.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json",
@@ -13,9 +17,11 @@
   },
   "dependencies": {
     "@idg/shared": "workspace:*",
+    "better-auth": "^1.7.31",
     "better-sqlite3": "^12.6.0",
     "drizzle-orm": "^0.45.0",
-    "fastify": "^5.6.0"
+    "fastify": "^5.6.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",

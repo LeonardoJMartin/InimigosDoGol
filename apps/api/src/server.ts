@@ -13,7 +13,7 @@ try {
   throw error;
 }
 
-const app = buildApp(database, true);
+const app = buildApp(database, true, config.auth);
 try {
   await app.listen({ host: config.host, port: config.port });
 } catch (error) {

@@ -12,7 +12,7 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 |---|---|---|
 | 0 | Regras de negócio, arquitetura e roadmap revisados | Concluída |
 | 1 | Fundação técnica e identidade visual | Concluída e validada por QA e CI |
-| 2 | Gestão de jogadores, partidas e motor inicial de rating | Planejada |
+| 2 | Gestão de jogadores, partidas e motor inicial de rating | Validada localmente e aprovada pelo QA, CI pendente |
 | 3 | Primeira versão do site público e publicação | Planejada |
 | 4 | Rankings completos, troféus e retrospectiva | Planejada |
 | 5 | Calibração e liberação da escalação inteligente | Planejada |
@@ -69,24 +69,32 @@ flowchart LR
 
 Esta etapa implementa a operação essencial para coletar os dados completos desde a primeira partida registrada.
 
-- [ ] Configurar autenticação administrativa com Better Auth e cadastro público desabilitado.
-- [ ] Implementar cadastro, edição, consulta, inativação e reativação de jogadores e goleiros, preservando o histórico.
-- [ ] Implementar temporadas anuais e seleção de participantes a partir da lista do WhatsApp.
-- [ ] Criar a escalação manual nos formatos 5 × 5 e 4 × 4, com jogadores em rodízio, inclusão de convidados e configuração do goleiro de cada equipe.
-- [ ] Permitir escalação em preparação, validar as vagas exigidas e os participantes únicos antes de confirmar a composição.
-- [ ] Permitir cancelamento de partidas com motivo opcional, remarcação de datas e semanas sem futebol, garantindo que as partidas não realizadas fiquem fora das estatísticas.
-- [ ] Preservar a diferença entre a escalação divulgada e a composição efetiva, registrando ausências, participação real e trocas excepcionais de equipe.
-- [ ] Implementar formulário de partida para placar, gols, assistências opcionais e gols contra.
-- [ ] Registrar informações opcionais do goleiro em revezamento, distinguindo atuação completa e parcial.
-- [ ] Validar a composição e o formato efetivos, a correspondência entre placar e gols, os participantes associados a cada evento e os demais dados necessários antes de finalizar, inclusive no lançamento retroativo.
-- [ ] Permitir lançamento retroativo, finalização e correções posteriores de forma transacional, com reprocessamento do histórico quando necessário.
-- [ ] Implementar e testar a fórmula inicial de rating individual com os pesos acordados, prazo provisório e parâmetros versionados. Considerar as modalidades de goleiro e a avaliação do desempenho recente.
-- [ ] Implementar a força das equipes (75% linha, 25% goleiro), os jogadores em rodízio com peso igual, o recálculo imediato durante a edição manual e a indicação de dados insuficientes.
-- [ ] Armazenar ratings individuais anteriores e posteriores à partida e os valores históricos das composições, permitindo recalcular cronologicamente as avaliações após correções.
-- [ ] Exibir a fórmula de rating vigente e o cálculo da força das equipes nas ações informativas da gestão, sinalizando a fase de calibração e mantendo o sorteio automático indisponível.
-- [ ] Implementar consultas administrativas do histórico e dos dados lançados.
+- [x] Configurar autenticação administrativa com Better Auth e cadastro público desabilitado.
+- [x] Implementar cadastro, edição, consulta, inativação e reativação de jogadores e goleiros, preservando o histórico.
+- [x] Implementar temporadas anuais e seleção de participantes a partir da lista do WhatsApp.
+- [x] Criar a escalação manual nos formatos 5 × 5 e 4 × 4, com jogadores em rodízio, inclusão de convidados e configuração do goleiro de cada equipe.
+- [x] Permitir escalação em preparação, validar as vagas exigidas e os participantes únicos antes de confirmar a composição.
+- [x] Permitir cancelamento de partidas com motivo opcional, remarcação de datas e semanas sem futebol, garantindo que as partidas não realizadas fiquem fora das estatísticas.
+- [x] Preservar a diferença entre a escalação divulgada e a composição efetiva, registrando ausências, participação real e trocas excepcionais de equipe.
+- [x] Implementar formulário de partida para placar, gols, assistências opcionais e gols contra.
+- [x] Registrar informações opcionais do goleiro em revezamento, distinguindo atuação completa e parcial.
+- [x] Validar a composição e o formato efetivos, a correspondência entre placar e gols, os participantes associados a cada evento e os demais dados necessários antes de finalizar, inclusive no lançamento retroativo.
+- [x] Permitir lançamento retroativo, finalização e correções posteriores de forma transacional, com reprocessamento do histórico quando necessário.
+- [x] Implementar e testar a fórmula inicial de rating individual com os pesos acordados, prazo provisório e parâmetros versionados. Considerar as modalidades de goleiro e a avaliação do desempenho recente.
+- [x] Implementar a força das equipes (75% linha, 25% goleiro), os jogadores em rodízio com peso igual, o recálculo imediato durante a edição manual e a indicação de dados insuficientes.
+- [x] Armazenar ratings individuais anteriores e posteriores à partida e os valores históricos das composições, permitindo recalcular cronologicamente as avaliações após correções.
+- [x] Exibir a fórmula de rating vigente e o cálculo da força das equipes nas ações informativas da gestão, sinalizando a fase de calibração e mantendo o sorteio automático indisponível.
+- [x] Implementar consultas administrativas do histórico e dos dados lançados.
 
 **Critério de conclusão** — o administrador consegue registrar uma partida completa em 5 × 5 ou 4 × 4, desde a lista dos participantes até a correção de um resultado finalizado, incluindo rodízio, gols sem assistência e recálculo do rating. Também consegue cancelar ou remarcar partidas, preservando as estatísticas. O motor inicial funciona na escalação manual e atualiza o rating desde a primeira partida.
+
+**Resultado da implementação** — procedimento local de provisionamento da conta de gestão com Better Auth, sessões administrativas e cadastro público desabilitado. Cadastro de atletas e temporadas anuais, escalação manual com quadra interativa, rodízio e três modalidades de goleiro, lançamento retroativo, placar e eventos, cancelamento, remarcação e correções transacionais. As composições divulgadas original e mais recente são preservadas; a composição efetiva, os ratings individuais e as forças calculadas são armazenados com a versão e os parâmetros do modelo. As consultas administrativas incluem histórico por temporada e evolução individual.
+
+**Modelo inicial 1.0.0** — rating geral inicial de 50, provisório nas cinco primeiras partidas. A avaliação combina resultado ajustado pela força do adversário (60%), saldo limitado a cinco gols (20%) e desempenho individual (20%). Na linha, gols e assistências têm 10% cada, normalizados até três eventos por partida; no gol, a avaliação usa gols sofridos por 60 minutos, com componente neutro quando os dados são insuficientes. A atualização considera 60% da avaliação atual e 40% da média dos últimos cinco desempenhos, incluindo o atual, com taxa de 35% durante o período provisório e 18% depois. A força coletiva usa 75% da média de linha, incluindo rodízio, e 25% da força do gol; referências iniciais 70, 50 e 40 para aluguel, fixo e revezamento. O sorteio inteligente permanece indisponível durante a calibração.
+
+**Revisão QA independente** — a primeira análise identificou vulnerabilidade de autorização com URLs percent-encoded, inconsistências de tempo e modalidade no gol, prévia de escalação, idempotência, snapshots de publicação, lançamento retroativo de inativos e importação do teste E2E. Os achados foram corrigidos e a segunda análise aprovou a implementação sem bloqueios pendentes, com 13 testes Vitest, TypeScript e oito tentativas anônimas por caminhos codificados bloqueadas. A revisão complementar confirmou a preservação do Host pelo proxy Vite e a acessibilidade do seletor de eventos, sem novos bloqueios.
+
+**Validação local** — instalação com lockfile congelado, migrações, lint, TypeScript e builds aprovados. A suíte Vitest passou 13 testes, incluindo ausência, transferência de equipe, gol contra, 0 × 0, assistências, atuações no gol, idempotência, cancelamento, remarcação, histórico entre temporadas e correção atômica. Playwright passou 8 testes em desktop e celular, com registro e correção em 5 × 5 (11 atletas) e 4 × 4 (9 atletas), ambos com rodízio. O pacote de produção local passou na verificação de 254 links internos, migrações e provisionamento de administrador. Os critérios de conclusão foram atendidos localmente; aguarda-se a validação remota.
 
 ## Etapa 3 — Primeira versão pública e implantação
 

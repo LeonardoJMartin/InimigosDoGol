@@ -12,12 +12,12 @@ export function Home({ items, admin = false }: { items: NavigationItem[]; admin?
         <div className="hero-copy">
           <div className="hero-label">{admin ? <LockKeyhole size={15} /> : <CalendarDays size={15} />} Temporada 2027</div>
           <h1>{admin ? 'Gestão do futebol' : <>A nossa temporada<br />começa aqui.</>}</h1>
-          <p>{admin ? 'Cadastro, organização das equipes e registro das partidas em um só lugar. O acesso administrativo será disponibilizado na próxima etapa.' : 'Acompanhe as escalações, partidas e o desempenho dos jogadores do Inimigos do Gol.'}</p>
+          <p>{admin ? 'Cadastro, organização das equipes e registro das partidas em um só lugar.' : 'Acompanhe as escalações, partidas e o desempenho dos jogadores do Inimigos do Gol.'}</p>
           {!admin && <Button asChild className="hero-button"><Link to="/partidas">Ver partidas <ArrowRight size={18} /></Link></Button>}
         </div>
         <div className="pitch" aria-hidden="true"><div className="pitch-center" /><div className="pitch-box pitch-box-start" /><div className="pitch-box pitch-box-end" /><div className="pitch-spot" /></div>
       </section>
-      <section className="section-heading"><h2>{admin ? 'Áreas de gestão' : 'Dentro de campo'}</h2><p>{admin ? 'Navegação preparada para a configuração administrativa.' : 'Explore as seções da temporada.'}</p></section>
+      <section className="section-heading"><h2>{admin ? 'Áreas de gestão' : 'Dentro de campo'}</h2><p>{admin ? 'Gerencie os jogadores, equipes e partidas da temporada.' : 'Explore as seções da temporada.'}</p></section>
       <div className="section-grid">
         {sections.map(({ label, path, description, icon: Icon }) => (
           <Card key={path} className="section-card">
@@ -35,7 +35,7 @@ export function FoundationPage({ item, admin = false }: { item: NavigationItem; 
     <>
       <h1 className="page-title">{item.label}</h1>
       <p className="page-description">{item.description}</p>
-      <Card className="empty-state"><span className="section-icon"><Icon size={28} aria-hidden="true" /></span><h2>{admin ? 'Área em preparação' : 'Em preparação para a temporada'}</h2><p>{admin ? 'Esta área estará disponível após a implementação das funcionalidades de gestão e do acesso administrativo.' : 'As informações desta seção estarão disponíveis nas próximas etapas do projeto.'}</p><Button variant="outline" asChild><Link to="/">Voltar ao início</Link></Button></Card>
+      <Card className="empty-state"><span className="section-icon"><Icon size={28} aria-hidden="true" /></span><h2>{admin ? 'Área em preparação' : 'Em preparação para a temporada'}</h2><p>{admin ? 'Esta área está prevista para as próximas etapas do projeto.' : 'As informações desta seção estarão disponíveis nas próximas etapas do projeto.'}</p><Button variant="outline" asChild><Link to="/">Voltar ao início</Link></Button></Card>
     </>
   );
 }

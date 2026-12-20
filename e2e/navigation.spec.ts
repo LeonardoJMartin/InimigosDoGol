@@ -32,6 +32,10 @@ test('navegação pública, rota direta e troféus ocultos', async ({ page }) =>
 
 test('navegação de gestão e API na mesma origem', async ({ page }) => {
   await page.goto(adminUrl);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Acesso à gestão');
+  await page.getByLabel('E-mail').fill('qa@example.test');
+  await page.getByLabel('Senha').fill('local-e2e-password-2027');
+  await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gestão do futebol');
   await expect(page).toHaveTitle('Gestão | Inimigos do Gol');
   const navigation = page.getByRole('navigation', { name: 'Navegação administrativa' });
@@ -52,6 +56,6 @@ test('os dois pontos de entrada funcionam no servidor de desenvolvimento', async
   await expect(page.getByRole('heading', { level: 1 })).toContainText('A nossa temporada');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.goto('http://127.0.0.1:4184');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gestão do futebol');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Acesso à gestão');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

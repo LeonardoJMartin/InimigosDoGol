@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { BrowserRouter, matchPath, Route, Routes, useLocation } from 'react-router-dom';
 import { FoundationPage, Home, NotFound } from './pages';
 import { Shell, type NavigationItem } from './shell';
@@ -6,9 +6,10 @@ import { Shell, type NavigationItem } from './shell';
 interface SpaceProps {
   items: NavigationItem[];
   admin?: boolean;
+  pages?: Record<string, ReactNode>;
 }
 
-function SpaceContent({ items, admin = false }: SpaceProps) {
+function SpaceContent({ items, admin = false, pages = {} }: SpaceProps) {
   const { pathname } = useLocation();
   const previousPath = useRef(pathname);
 
@@ -27,7 +28,7 @@ function SpaceContent({ items, admin = false }: SpaceProps) {
 
   return <Shell items={items} admin={admin}><Routes>
     <Route path="/" element={<Home items={items} admin={admin} />} />
-    {items.filter((item) => item.path !== '/').map((item) => <Route key={item.path} path={item.path} element={<FoundationPage item={item} admin={admin} />} />)}
+    {items.filter((item) => item.path !== '/').map((item) => <Route key={item.path} path={item.path} element={pages[item.path] ?? <FoundationPage item={item} admin={admin} />} />)}
     <Route path="*" element={<NotFound />} />
   </Routes></Shell>;
 }

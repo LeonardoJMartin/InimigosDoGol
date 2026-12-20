@@ -8,6 +8,27 @@
       "when": 1797725149779,
       "tag": "0000_useful_shiver_man",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797726675308,
+      "tag": "0001_pale_silver_samurai",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797727122190,
+      "tag": "0002_yielding_masque",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797727313676,
+      "tag": "0003_daffy_cardiac",
+      "breakpoints": true
     }
   ]
 }

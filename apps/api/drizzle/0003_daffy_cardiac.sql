@@ -1,0 +1,1 @@
+ALTER TABLE `matches` ADD `last_published` text;

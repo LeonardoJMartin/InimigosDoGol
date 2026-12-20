@@ -1,0 +1,30 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { Management } from './domain/service.js';
+import { DomainError, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
+import { model } from './domain/rating.js';
+
+const routeId = z.object({ id: z.coerce.number().int().positive() });
+
+export function registerAdminRoutes(app: FastifyInstance, management: Management) {
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof z.ZodError) return reply.code(400).send({ message: error.issues.map((issue) => issue.path.join('.') + ' — ' + issue.message).join('; ') });
+    if (error instanceof DomainError) return reply.code(400).send({ message: error.message });
+    request.log.error(error);
+    return reply.code(500).send({ message: 'Não foi possível concluir a operação.' });
+  });
+  app.get('/api/admin/players', () => management.players());
+  app.post('/api/admin/players', (request, reply) => reply.code(201).send(management.savePlayer(playerSchema.parse(request.body))));
+  app.put('/api/admin/players/:id', (request) => management.savePlayer(playerSchema.parse(request.body), routeId.parse(request.params).id));
+  app.get('/api/admin/seasons', () => management.seasons());
+  app.get('/api/admin/matches', () => management.matches());
+  app.get('/api/admin/matches/:id', (request) => management.match(routeId.parse(request.params).id));
+  app.post('/api/admin/matches', (request, reply) => reply.code(201).send(management.saveMatch(matchSchema.extend({ requestKey: z.uuid() }).parse(request.body))));
+  app.put('/api/admin/matches/:id', (request) => management.saveMatch(matchSchema.parse(request.body), routeId.parse(request.params).id));
+  app.post('/api/admin/preview', (request) => {
+    const input = previewSchema.parse(request.body);
+    const { strength, model, validMatches } = management.preview(input.date, input.composition, input.id);
+    return { strength, model, validMatches };
+  });
+  app.get('/api/admin/model', () => model);
+}
