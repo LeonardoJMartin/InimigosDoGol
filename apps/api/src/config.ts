@@ -20,7 +20,13 @@ export function loadConfig() {
   if (secret.length < 32 || (!local && !origin.startsWith('https://'))) {
     throw new Error('Configure ADMIN_ORIGIN HTTPS e BETTER_AUTH_SECRET com pelo menos 32 caracteres.');
   }
-  const auth: AuthConfig = { origin, secret, trustedOrigins: local ? ['http://127.0.0.1:5174', 'http://127.0.0.1:4174', 'http://127.0.0.1:4184'] : [] };
+  const publicOrigin = process.env.PUBLIC_ORIGIN ?? (local ? 'http://127.0.0.1:5173' : 'https://inimigosdogol.com.br');
+  if ((!local && !publicOrigin.startsWith('https://')) || new URL(publicOrigin).origin !== publicOrigin ||
+      new URL(origin).origin !== origin || new URL(publicOrigin).host === new URL(origin).host) {
+    throw new Error('Configure origens distintas para o site público e a gestão.');
+  }
+  const auth: AuthConfig = { origin, secret, trustedOrigins: local ? ['http://127.0.0.1:5174', 'http://127.0.0.1:4174', 'http://127.0.0.1:4184'] : [],
+    publicOrigins: local ? [publicOrigin, 'http://127.0.0.1:4173', 'http://127.0.0.1:4183'] : [publicOrigin] };
 
   return {
     host: process.env.HOST ?? '127.0.0.1',

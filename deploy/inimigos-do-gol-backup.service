@@ -1,0 +1,17 @@
+[Unit]
+Description=Backup consistente do Inimigos do Gol
+After=inimigos-do-gol.service
+
+[Service]
+Type=oneshot
+User=inimigos-do-gol
+Group=inimigos-do-gol
+WorkingDirectory=/srv/inimigos-do-gol/current/api
+EnvironmentFile=/etc/inimigos-do-gol/api.env
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/inimigos-do-gol /var/backups/inimigos-do-gol
+ExecStart=/bin/sh -ec 'exec /usr/local/bin/node dist/db/backup-cli.js backup "/var/backups/inimigos-do-gol/daily-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).sqlite"'

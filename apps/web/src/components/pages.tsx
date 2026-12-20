@@ -2,21 +2,23 @@ import { ArrowRight, CalendarDays, LockKeyhole } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
-import type { NavigationItem } from './shell';
+import { currentSeason, type NavigationItem } from './shell';
+import type { ReactNode } from 'react';
 
-export function Home({ items, admin = false }: { items: NavigationItem[]; admin?: boolean }) {
+export function Home({ items, admin = false, children }: { items: NavigationItem[]; admin?: boolean; children?: ReactNode }) {
   const sections = items.filter((item) => item.path !== '/');
   return (
     <>
       <section className="hero">
         <div className="hero-copy">
-          <div className="hero-label">{admin ? <LockKeyhole size={15} /> : <CalendarDays size={15} />} Temporada 2027</div>
+          <div className="hero-label">{admin ? <LockKeyhole size={15} /> : <CalendarDays size={15} />} Temporada {currentSeason()}</div>
           <h1>{admin ? 'Gestão do futebol' : <>A nossa temporada<br />começa aqui.</>}</h1>
           <p>{admin ? 'Cadastro, organização das equipes e registro das partidas em um só lugar.' : 'Acompanhe as escalações, partidas e o desempenho dos jogadores do Inimigos do Gol.'}</p>
           {!admin && <Button asChild className="hero-button"><Link to="/partidas">Ver partidas <ArrowRight size={18} /></Link></Button>}
         </div>
         <div className="pitch" aria-hidden="true"><div className="pitch-center" /><div className="pitch-box pitch-box-start" /><div className="pitch-box pitch-box-end" /><div className="pitch-spot" /></div>
       </section>
+      {children}
       <section className="section-heading"><h2>{admin ? 'Áreas de gestão' : 'Dentro de campo'}</h2><p>{admin ? 'Gerencie os jogadores, equipes e partidas da temporada.' : 'Explore as seções da temporada.'}</p></section>
       <div className="section-grid">
         {sections.map(({ label, path, description, icon: Icon }) => (

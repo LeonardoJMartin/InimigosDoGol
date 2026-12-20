@@ -124,3 +124,46 @@ export interface Preview {
   validMatches: number;
 
 }
+
+export type PublicPlayer = Pick<Player, 'id' | 'name' | 'nickname' | 'photo' | 'positions' | 'active' | 'rating' | 'provisional'>;
+export interface PublicStatistics {
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  goals: number;
+  assists: number;
+  rating: number;
+  provisional: boolean;
+}
+export interface PublicLineup {
+  date: string;
+  composition: Composition;
+  strength: MatchStrength;
+  model: RatingModel;
+}
+export interface PublicMatch {
+  id: number;
+  date: string;
+  status: 'confirmed' | 'finalized' | 'cancelled' | 'rescheduled' | 'pending';
+  originalDate: string | null;
+  originalLineup: PublicLineup | null;
+  lineup: PublicLineup | null;
+  played: Pick<Result, 'composition' | 'score' | 'participants' | 'goals'> | null;
+  effectiveStrength: MatchStrength | null;
+  model: RatingModel | null;
+  recalculatedAt: string | null;
+}
+export interface PublicPlayerSummary extends PublicPlayer {
+  statistics: PublicStatistics;
+  history: { matchId: number; date: string; before: number; after: number }[];
+}
+export interface PublicSeason {
+  seasons: number[];
+  currentSeason: number;
+  season: number | 'all';
+  model: RatingModel;
+  validMatches: number;
+  players: PublicPlayerSummary[];
+  matches: PublicMatch[];
+}

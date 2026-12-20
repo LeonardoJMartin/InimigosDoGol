@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useSearchParams } from 'react-router-dom';
 import { Crest } from './crest';
 
 export interface NavigationItem {
@@ -10,7 +10,14 @@ export interface NavigationItem {
   description: string;
 }
 
+export function currentSeason() {
+  return Math.max(2027, Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date())));
+}
+
 export function Shell({ items, admin = false, children }: { items: NavigationItem[]; admin?: boolean; children: ReactNode }) {
+  const [search] = useSearchParams();
+  const filter = admin ? null : search.get('temporada');
+  const label = filter === 'all' ? 'Todo o histórico' : 'Temporada ' + (filter && /^\d{4}$/.test(filter) && Number(filter) >= 2027 ? filter : currentSeason());
   return (
     <div className="site min-h-screen flex flex-col">
       <a className="skip-link" href="#conteudo">Ir para o conteúdo</a>
@@ -20,7 +27,7 @@ export function Shell({ items, admin = false, children }: { items: NavigationIte
             <Crest />
             <span><span className="brand-name">INIMIGOS <span>DO GOL</span></span><span className="brand-subtitle">{admin ? 'Área de gestão' : 'Futebol society'}</span></span>
           </Link>
-          <span className="season-label">Temporada 2027</span>
+          <span className="season-label">{label}</span>
         </div>
         <nav className="content-width primary-nav" aria-label={admin ? 'Navegação administrativa' : 'Navegação pública'}>
           {items.map(({ path, label, icon: Icon }) => (
@@ -29,7 +36,7 @@ export function Shell({ items, admin = false, children }: { items: NavigationIte
         </nav>
       </header>
       <main id="conteudo" tabIndex={-1} className="content-width flex-1 main-content">{children}</main>
-      <footer className="site-footer"><div className="content-width footer-content"><span>Inimigos do Gol</span><span>Temporada 2027 · {admin ? 'Gestão' : 'Futebol society'}</span></div></footer>
+      <footer className="site-footer"><div className="content-width footer-content"><span>Inimigos do Gol</span><span>{label} · {admin ? 'Gestão' : 'Futebol society'}</span></div></footer>
     </div>
   );
 }

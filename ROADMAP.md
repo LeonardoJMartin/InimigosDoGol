@@ -13,7 +13,7 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 | 0 | Regras de negócio, arquitetura e roadmap revisados | Concluída |
 | 1 | Fundação técnica e identidade visual | Concluída e validada por QA e CI |
 | 2 | Gestão de jogadores, partidas e motor inicial de rating | Concluída e validada por QA e CI |
-| 3 | Primeira versão do site público e publicação | Planejada |
+| 3 | Primeira versão do site público e publicação | Implementada, publicação em andamento |
 | 4 | Rankings completos, troféus e retrospectiva | Planejada |
 | 5 | Calibração e liberação da escalação inteligente | Planejada |
 | 6 | Melhorias e fechamento da temporada | Planejada |
@@ -100,17 +100,27 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 
 ## Etapa 3 — Primeira versão pública e implantação
 
-- [ ] Implementar o site público sem login, com início, escalações confirmadas ou alterações divulgadas, histórico de partidas e perfis de jogadores.
-- [ ] Exibir os rankings básicos de partidas, vitórias, empates, derrotas, gols, assistências e rating, com indicação provisória e da fase de calibração.
-- [ ] Exibir as ações públicas de informação sobre a fórmula de rating e da força das equipes, usando os critérios e componentes efetivamente calculados.
-- [ ] Aplicar os controles de acesso da API e testar a separação entre os dois domínios.
-- [ ] Validar a usabilidade do registro pós-partida e das consultas em celulares.
+- [x] Implementar o site público sem login, com início, escalações confirmadas ou alterações divulgadas, histórico de partidas e perfis de jogadores.
+- [x] Exibir os rankings básicos de partidas, vitórias, empates, derrotas, gols, assistências e rating, com indicação provisória e da fase de calibração.
+- [x] Exibir as ações públicas de informação sobre a fórmula de rating e da força das equipes, usando os critérios e componentes efetivamente calculados.
+- [x] Aplicar os controles de acesso da API e testar a separação entre os dois domínios.
+- [x] Validar a usabilidade do registro pós-partida e das consultas em celulares.
 - [ ] Configurar o build Linux x86-64, o serviço systemd e o Caddy, compatibilizando a operação com o sistema existente na VPS.
 - [ ] Configurar os domínios, HTTPS, armazenamento persistente, backups e validar o procedimento de restauração em ambiente separado.
 - [ ] Medir memória e espaço em disco durante os fluxos principais antes de liberar a aplicação.
 - [ ] Publicar a primeira versão operacional.
 
 **Marco de lançamento inicial** — o sistema deverá estar disponível, idealmente até a primeira rodada de 2027, com a gestão capaz de registrar os dados e atualizar o rating individual e as forças das equipes manuais. O sorteio automático será liberado posteriormente. Caso uma partida ocorra antes da publicação, seu lançamento retroativo permitirá incluí-la na temporada e na coleta.
+
+**Resultado da implementação** — site público responsivo com painel inicial, escalações confirmadas e alterações de data e situação, histórico de resultados e composições planejadas e efetivas, perfis e sete rankings básicos por temporada ou por todo o histórico. O rating histórico corresponde ao período selecionado, o atual permanece contínuo e o cálculo considera somente participações efetivas em partidas finalizadas. As fórmulas e os componentes das forças são apresentados com os parâmetros do modelo. A API pública usa contratos específicos, sem dados administrativos ou resultados em preparação. Troféus, retrospectiva completa e sorteio inteligente permanecem previstos nas etapas seguintes.
+
+**Preparação operacional** — os arquivos de configuração Caddy e systemd, o timer de backup diário e o script de ativação com migração, health check e recuperação estão em [deploy](./deploy/README.md). O backup consistente inclui fotografias e autenticação, com verificação de integridade e restauração em banco isolado. A configuração na Oracle, a cópia externa diária, as medições na VPS e a validação dos dois endereços HTTPS ainda serão executadas.
+
+**Revisão QA independente** — o QA identificou e revalidou correções na espera pelo backup antes da ativação, parada segura e verificação da API no rollback, consulta inicial abrangendo temporadas, rótulos de ano, transparência da normalização do rating, cancelamento retroativo e histórico de remarcação e recálculo. Os quatro testes focados foram aprovados pelo QA e não há achados de código pendentes. A aprovação operacional depende da evidência de publicação.
+
+**Validação local** — instalação com lockfile congelado, migrações, lint, TypeScript, 17 testes Vitest e 8 testes Playwright aprovados após as correções QA. Os fluxos de 5 × 5 e 4 × 4 com rodízio foram verificados em desktop e celular, incluindo consulta pública da escalação, resultado corrigido, ranking e perfil. O pacote local da API passou pela verificação dos 254 links internos, migração e backup com verificação de integridade. A sintaxe do script de ativação foi validada.
+
+**Situação operacional em 20 de dezembro de 2026 (UTC)** — os dois nomes pretendidos retornaram NXDOMAIN na consulta DNS. O acesso autorizado à VPS e a configuração do DNS precisam ser confirmados para concluir a publicação, o teste de restauração e as medições na infraestrutura real.
 
 ## Etapa 4 — Estatísticas completas, troféus e retrospectiva
 

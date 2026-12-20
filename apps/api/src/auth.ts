@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import type { openDatabase } from './db/client.js';
 import * as schema from './db/schema.js';
 
-export interface AuthConfig { origin: string; secret: string; trustedOrigins: string[] }
+export interface AuthConfig { origin: string; secret: string; trustedOrigins: string[]; publicOrigins?: string[] }
 
 export function createAuth(database: ReturnType<typeof openDatabase>, config: AuthConfig, bootstrap = false) {
   return betterAuth({

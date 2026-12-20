@@ -51,4 +51,8 @@ Para gerar uma migração após modificar o esquema Drizzle, execute `pnpm db:ge
 
 O escudo IDG combina a sigla do grupo, listras esportivas e contorno em lima. A paleta parte de verde-floresta (`#132C25`), verde-quadra (`#24503D`), lima (`#CBE564`) e branco quente (`#F4F5EF`). Barlow Condensed é usada nos títulos e Inter no conteúdo. As fontes são servidas localmente pelo build. Ambas as interfaces compartilham escudo, navegação, botões, cartões e estilos responsivos.
 
-A gestão disponibiliza login, jogadores, temporadas, escalação manual, registro e correção de partidas e histórico de avaliações. O site público conserva a estrutura visual da fundação para a próxima etapa. A divulgação de troféus segue desabilitada.
+A gestão disponibiliza login, jogadores, temporadas, escalação manual, registro e correção de partidas e histórico de avaliações. O site público permite consultar escalações divulgadas, resultados, rankings básicos e perfis sem login. As páginas de ranking, jogadores, partidas e escalação permitem selecionar uma temporada ou todo o histórico. A divulgação de troféus segue desabilitada.
+
+## Implantação
+
+O [procedimento de publicação](deploy/README.md) descreve a preparação da VPS compartilhada, configuração dos domínios, HTTPS, ativação e recuperação de versões, backup consistente, restauração em ambiente isolado e medições de recursos. Os arquivos do Caddy e systemd estão no diretório `deploy/`.

@@ -1,0 +1,23 @@
+[Unit]
+Description=Inimigos do Gol API
+After=network.target
+
+[Service]
+Type=simple
+User=inimigos-do-gol
+Group=inimigos-do-gol
+WorkingDirectory=/srv/inimigos-do-gol/current/api
+EnvironmentFile=/etc/inimigos-do-gol/api.env
+Environment=NODE_ENV=production
+ExecStart=/usr/local/bin/node dist/server.js
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/inimigos-do-gol
+
+[Install]
+WantedBy=multi-user.target

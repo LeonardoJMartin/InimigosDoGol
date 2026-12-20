@@ -1,0 +1,129 @@
+# Implantação na VPS Oracle
+
+Os artefatos de cada execução aprovada do GitHub Actions são `web-public`, `web-admin` e `api-linux-x64`. A VPS recebe arquivos compilados e executa uma única API para os dois domínios.
+
+## 1. Levantamento prévio
+
+Registre os resultados e repita as medições após a publicação. Identifique o serviço web e os serviços do outro sistema. Verifique se há porta livre, memória disponível e espaço em disco.
+
+```sh
+uname -m
+free -m
+swapon --show
+df -h /
+sudo ss -ltnp
+systemctl list-units --type=service --state=running
+sudo systemctl status caddy --no-pager
+```
+
+Confirme a disponibilidade da porta local 3137 e dos domínios. Se o outro sistema usar Caddy, mantenha os blocos existentes e use um arquivo adicional importado pela configuração atual. Se outro proxy ocupar 80/443, planeje a integração com ele antes de alterar a rede. Confira a resolução DNS, inclusive registros AAAA, e as regras de entrada 80/443 existentes na Oracle. Avalie a necessidade de swap com base na memória disponível e no consumo observado.
+
+## 2. Preparação inicial
+
+Verifique o Node.js 24 x86-64 disponível em `/usr/local/bin/node`. Caso necessário, instale uma distribuição oficial verificada em um caminho dedicado e adapte as unidades e o script de ativação ao caminho real. Crie um usuário sem login e os diretórios exclusivos do projeto.
+
+```sh
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin inimigos-do-gol
+sudo install -d -m 0755 /srv/inimigos-do-gol/releases
+sudo install -d -o inimigos-do-gol -g inimigos-do-gol -m 0700 /var/lib/inimigos-do-gol /var/backups/inimigos-do-gol
+sudo install -d -m 0700 /etc/inimigos-do-gol
+sudo install -m 0600 deploy/api.env.example /etc/inimigos-do-gol/api.env
+sudoedit /etc/inimigos-do-gol/api.env
+```
+
+Na configuração do ambiente, defina `BETTER_AUTH_SECRET` com valor aleatório estável (por exemplo, gerado por `openssl rand -hex 32`). Preserve esse segredo de sessão em armazenamento privado independente. Instale as unidades do projeto e atualize a leitura do systemd.
+
+```sh
+sudo install -m 0644 deploy/inimigos-do-gol.service deploy/inimigos-do-gol-backup.service deploy/inimigos-do-gol-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemd-analyze verify /etc/systemd/system/inimigos-do-gol*.service /etc/systemd/system/inimigos-do-gol-backup.timer
+```
+
+## 3. Preparação e ativação da versão
+
+Transfira os três artefatos da mesma execução aprovada. Extraia os ZIPs dos frontends em `web-public/` e `web-admin/` e o TAR da API em `api/`, no diretório `/srv/inimigos-do-gol/releases/<SHA>`. Preserve os links internos do TAR. Os arquivos estáticos e a API devem ser legíveis pelos respectivos processos, com o código protegido contra escrita pelo usuário de serviço.
+
+Em uma primeira implantação, provisione a conta administrativa antes de publicar o Caddy. Em uma sessão root, carregue a configuração protegida e forneça as credenciais iniciais pelo terminal sem gravá-las no histórico do shell. Substitua o caminho da versão pelo SHA escolhido.
+
+```sh
+set -a
+source /etc/inimigos-do-gol/api.env
+set +a
+read -r -p 'E-mail: ' ADMIN_EMAIL
+read -r -s -p 'Senha de gestão: ' ADMIN_PASSWORD
+echo
+export ADMIN_EMAIL ADMIN_PASSWORD
+runuser -u inimigos-do-gol --preserve-environment -- /usr/local/bin/node /srv/inimigos-do-gol/releases/<SHA>/api/dist/provision-admin.js
+unset ADMIN_EMAIL ADMIN_PASSWORD BETTER_AUTH_SECRET
+```
+
+Execute a ativação pelo script com o SHA da entrega. Ele usa lock exclusivo, para somente a API IDG, cria backup consistente prévio, aplica as migrações, alterna o link da versão e verifica a saúde local. Em caso de falha, preserva os arquivos do estado malsucedido e restaura o banco e a versão anteriores quando existentes.
+
+```sh
+sudo bash deploy/activate-release.sh <SHA>
+sudo systemctl status inimigos-do-gol.service inimigos-do-gol-backup.timer --no-pager
+sudo journalctl -u inimigos-do-gol.service -n 50 --no-pager
+```
+
+## 4. DNS e HTTPS
+
+Configure os registros de origem dos dois domínios para a VPS. Faça cópia protegida da configuração Caddy em uso e acrescente os blocos de `deploy/Caddyfile` por meio de um import ou arquivo dedicado conforme a organização existente. Valide toda a configuração antes do reload gracioso do Caddy.
+
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl reload caddy
+curl -fsS https://inimigosdogol.com.br/api/health
+curl -fsS https://gestao.inimigosdogol.com.br/api/health
+curl -fsS https://inimigosdogol.com.br/api/public/season
+curl -o /dev/null -w '%{http_code}\n' https://inimigosdogol.com.br/api/admin/players
+curl -o /dev/null -w '%{http_code}\n' https://gestao.inimigosdogol.com.br/api/admin/players
+curl -o /dev/null -w '%{http_code}\n' https://gestao.inimigosdogol.com.br/api/public/season
+```
+
+Os códigos esperados nas três últimas consultas são 404, 401 e 404. Confirme o certificado TLS, o acesso por navegador em ambos os domínios, login e logout da gestão, URLs profundas das SPAs e a disponibilidade do sistema compartilhado. Se a configuração web falhar, restaure a configuração Caddy anterior e recarregue após validação.
+
+## 5. Backup diário e restauração
+
+O timer executa o backup via SQLite Online Backup API, inclusive enquanto a API estiver em operação. O arquivo inclui as fotos armazenadas no SQLite. Cada backup é verificado com `integrity_check` e `foreign_key_check` antes da publicação.
+
+```sh
+sudo systemctl start inimigos-do-gol-backup.service
+sudo journalctl -u inimigos-do-gol-backup.service -n 20 --no-pager
+sudo systemctl list-timers inimigos-do-gol-backup.timer
+sudo ls -lh /var/backups/inimigos-do-gol/
+```
+
+Configure a cópia diária para um armazenamento privado independente da VPS (cofre de backup ou tarefa de coleta autenticada). Use criptografia em trânsito e em repouso e acesso restrito. Defina a retenção e monitore o espaço ocupado. Registre a confirmação da cópia fora da VPS e teste a restauração a partir dessa cópia.
+
+Para a validação, em uma sessão root, crie um diretório isolado com permissões privadas, copie um arquivo de backup para ele e utilize uma porta local livre. Preserve o ambiente de produção e o arquivo original.
+
+```sh
+set -a
+source /etc/inimigos-do-gol/api.env
+set +a
+restore=$(mktemp -d /var/lib/inimigos-do-gol/restore.XXXXXXXX)
+chown inimigos-do-gol:inimigos-do-gol "$restore"
+install -o inimigos-do-gol -g inimigos-do-gol -m 0600 /caminho/backup-verificado.sqlite "$restore/restored.sqlite"
+export DATABASE_PATH="$restore/restored.sqlite" PORT=3138
+runuser -u inimigos-do-gol --preserve-environment -- /usr/local/bin/node /srv/inimigos-do-gol/current/api/dist/db/backup-cli.js verify "$DATABASE_PATH"
+runuser -u inimigos-do-gol --preserve-environment -- /usr/local/bin/node /srv/inimigos-do-gol/current/api/dist/db/migrate.js
+runuser -u inimigos-do-gol --preserve-environment -- /usr/local/bin/node /srv/inimigos-do-gol/current/api/dist/server.js
+```
+
+Em outro terminal, consulte `http://127.0.0.1:3138/api/health` e `/api/public/season` com Host `inimigosdogol.com.br`. Use a instância isolada para conferir a autenticação, jogadores, resultados e estatísticas. Utilize somente nela dados sintéticos para testar gravações e correções. Ao concluir, encerre o processo isolado com Ctrl+C, guarde apenas os resultados da validação e elimine a cópia de teste conforme a retenção definida. Confira novamente a saúde e os dados da instância de produção.
+
+Para recuperação de produção fora do rollback automático, pare o serviço e o timer exclusivos da IDG, confirme a integridade de uma cópia, preserve o conjunto de arquivos SQLite atual (banco, WAL, SHM) em local reservado e instale a cópia verificada como `production.sqlite` com proprietário e modo 0600 corretos. Ative a versão do código compatível com o backup, aplique migrações se aplicável e inicie a API e o timer. Valide ambos os domínios.
+
+## 6. Medições e aprovação
+
+Na VPS, registre o consumo do sistema em repouso, da API em repouso e durante as consultas públicas, prévia de escalação, finalização e correção de partidas. Faça os testes de gravação no ambiente restaurado isolado. Colete memória do processo (RSS), memória disponível do servidor, espaço livre e tamanho dos dados e artefatos antes e durante os fluxos.
+
+```sh
+free -m
+df -h /
+sudo du -sh /srv/inimigos-do-gol /var/lib/inimigos-do-gol /var/backups/inimigos-do-gol
+systemctl show inimigos-do-gol.service -p MainPID -p MemoryCurrent -p MemoryPeak
+ps -C node -o pid,rss,etime,comm
+```
+
+Conclua a publicação somente quando os fluxos de registro e consulta em celular e desktop estiverem aprovados, a restauração verificada, o backup externo disponível, a capacidade compatível com a VPS e o serviço compartilhado saudável. Registre o SHA, a execução do CI, as evidências da produção e a aprovação QA no roadmap.

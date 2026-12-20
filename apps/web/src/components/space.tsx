@@ -27,7 +27,7 @@ function SpaceContent({ items, admin = false, pages = {} }: SpaceProps) {
   }, [pathname, items, admin]);
 
   return <Shell items={items} admin={admin}><Routes>
-    <Route path="/" element={<Home items={items} admin={admin} />} />
+    <Route path="/" element={pages['/'] ?? <Home items={items} admin={admin} />} />
     {items.filter((item) => item.path !== '/').map((item) => <Route key={item.path} path={item.path} element={pages[item.path] ?? <FoundationPage item={item} admin={admin} />} />)}
     <Route path="*" element={<NotFound />} />
   </Routes></Shell>;

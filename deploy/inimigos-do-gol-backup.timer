@@ -1,0 +1,9 @@
+[Unit]
+Description=Backup diário do Inimigos do Gol
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
