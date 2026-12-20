@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Player } from '../packages/shared/src/index';
+import { exerciseDraw } from './draw-flow';
 
-test('gestão completa uma escalação, finalização e correção', async ({ page }, info) => {
+test('gestão completa escalação, finalização, correção e sorteio inteligente', async ({ page }, info) => {
   test.setTimeout(90_000);
   const admin = 'http://127.0.0.1:4174';
   const prefix = 'QA-' + info.project.name;
@@ -67,9 +68,10 @@ test('gestão completa uma escalação, finalização e correção', async ({ pa
   await visitor.getByRole('link', { name: prefix + '-1', exact: true }).click();
   await expect(visitor.getByRole('heading', { name: prefix + '-1', exact: true })).toBeVisible();
   await visitor.getByText('Como o rating é calculado?', { exact: true }).click();
-  await expect(visitor.getByText('Modelo 1.0.0', { exact: false })).toBeVisible();
+  await expect(visitor.getByText('Modelo 1.1.0', { exact: false })).toBeVisible();
   await expect(visitor.getByText('50 + 50 × saldo da equipe ÷ 5', { exact: false })).toBeVisible();
   await expect(visitor.getByRole('heading', { name: 'Histórico de partidas e rating' })).toBeVisible();
   expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await visitorContext.close();
+  await exerciseDraw(page, info);
 });

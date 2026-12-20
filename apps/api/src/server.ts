@@ -13,7 +13,8 @@ try {
   throw error;
 }
 
-const app = buildApp(database, true, config.auth);
+const app = buildApp(database, true, config.auth, config.approvedCalibrationVersion,
+  config.calibrationTestDate ? () => config.calibrationTestDate! : undefined);
 try {
   await app.listen({ host: config.host, port: config.port });
 } catch (error) {

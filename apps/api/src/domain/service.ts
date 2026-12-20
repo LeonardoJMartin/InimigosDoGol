@@ -1,13 +1,15 @@
 import { asc, eq } from 'drizzle-orm';
-import type { Composition, Match, MatchInput, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
+import type { CalibrationStatus, Composition, DrawRequest, Match, MatchInput, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
 import { matches, matchPlayers, players, ratingHistory, seasons, settings } from '../db/schema.js';
 import { evaluate, model, strength } from './rating.js';
 import { DomainError, validateComposition, validateMatch } from './validation.js';
+import { suggestDraw } from './draw.js';
 
 type Database = ReturnType<typeof openDatabase>['db'];
 type PlayerRow = typeof players.$inferSelect;
 type MatchRow = typeof matches.$inferSelect;
+type Role = 'line' | 'keeper';
 
 function playerView(row: PlayerRow): Player {
   return { ...row, provisional: row.appearances < model.provisionalGames };
@@ -16,8 +18,46 @@ function initialPlayers(rows: PlayerRow[]) {
   return new Map(rows.map((row) => [row.id, playerView({ ...row, rating: model.initial, appearances: 0, keeperRating: null })]));
 }
 
+function openingRatings(state: Map<number, Player>, roles: Map<number, Record<Role, number>>, count: number, activeIds?: number[]) {
+  const average = (role: Role) => {
+    const eligible = [...state.values()].filter((player) => (activeIds ? activeIds.includes(player.id) : player.active) &&
+      (roles.get(player.id)?.[role] ?? 0) >= model.provisionalGames);
+    return count >= model.calibrationGames && eligible.length
+      ? eligible.reduce((sum, player) => sum + player.rating, 0) / eligible.length : model.initial;
+  };
+  return { line: average('line'), keeper: average('keeper') };
+}
+
+function withOpeningRatings(state: Map<number, Player>, opening: Record<Role, number>, role: (id: number) => Role) {
+  return new Map([...state].map(([id, player]) => [id, player.appearances === 0
+    ? { ...player, rating: opening[role(id)] } : player]));
+}
+
 export class Management {
-  constructor(private db: Database) {}
+  constructor(private db: Database, private approvedCalibrationVersion?: string,
+    private calibrationDate = () => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date())) {}
+
+  calibration(): CalibrationStatus {
+    const date = this.calibrationDate();
+    const finalized = this.ordered().filter((match) => match.status === 'finalized' && match.result && match.date <= date);
+    const approved = this.approvedCalibrationVersion === model.version;
+    const sample = finalized.map((match) => {
+      const margin = match.result!.score.A - match.result!.score.B;
+      const signed = (match.effectiveStrength?.A.total ?? 50) - (match.effectiveStrength?.B.total ?? 50);
+      return { id: match.id, date: match.date, format: match.result!.composition.format,
+        difference: signed, predictedA: Math.max(0, Math.min(100, 50 + signed * 50 / (match.model ?? model).expectationScale)),
+        actualA: margin > 0 ? 100 : margin < 0 ? 0 : 50, margin };
+    });
+    return { validMatches: finalized.length, requiredMatches: model.calibrationGames, modelVersion: model.version,
+      approved, drawAvailable: approved && finalized.length >= model.calibrationGames, sample };
+  }
+
+  draw(input: DrawRequest) {
+    if (!this.calibration().drawAvailable) throw new DomainError('Sorteio inteligente indisponível até dez partidas válidas e aprovação da calibração.');
+    const { state, count, opening } = this.replay({ date: input.date, id: input.id ?? Number.MAX_SAFE_INTEGER });
+    if (count < model.calibrationGames) throw new DomainError('São necessárias dez partidas válidas anteriores à data da escalação.');
+    return suggestDraw(input, withOpeningRatings(state, opening, () => 'line'));
+  }
 
   trophiesPublic() { return this.db.select().from(settings).where(eq(settings.id, 1)).get()!.trophiesPublic; }
 
@@ -34,7 +74,9 @@ export class Management {
       if (!row) throw new DomainError('Jogador não encontrado.');
       return playerView(row);
     }
-    return playerView(this.db.insert(players).values(input).returning().get());
+    const { opening } = this.replay();
+    const rating = opening[input.hired || input.positions.includes('goleiro') ? 'keeper' : 'line'];
+    return playerView(this.db.insert(players).values({ ...input, rating }).returning().get());
   }
 
   seasons() {
@@ -55,8 +97,14 @@ export class Management {
   }
 
   private replay(before?: { date: string; id: number }, persist = false) {
-    const state = initialPlayers(this.db.select().from(players).all());
+    const playerRows = this.db.select().from(players).all();
+    const original = new Map(playerRows.map((row) => [row.id, row]));
+    const state = initialPlayers(playerRows);
     const recent = new Map<number, number[]>();
+    const roles = new Map<number, Record<Role, number>>();
+    const savedOpenings = new Map(this.db.select().from(ratingHistory).all()
+      .filter((row) => row.snapshot.openingActiveIds)
+      .map((row) => [row.matchId + ':' + row.playerId, row.snapshot.openingActiveIds!]));
     let count = 0;
     if (persist) {
       this.db.delete(ratingHistory).run();
@@ -66,11 +114,28 @@ export class Management {
       if (before && (match.date > before.date || (match.date === before.date && match.id >= before.id))) break;
       if (match.status !== 'finalized' || !match.result) continue;
       const result = match.result;
-      const teams = strength(result.composition, state);
-      const snapshots: RatingSnapshot[] = result.participants.map((participant) => {
+      const preMatch = new Map(state);
+      const activeIds = [...state.values()].filter((player) => player.active).map((player) => player.id);
+      const openings = new Map<number, number[]>();
+      for (const participant of result.participants) {
         const player = state.get(participant.player)!;
-        return evaluate(result, participant, teams, player, recent.get(player.id) ?? []);
+        if (player.appearances !== 0) continue;
+        const cohort = savedOpenings.get(match.id + ':' + player.id) ?? activeIds;
+        const opening = openingRatings(state, roles, count, cohort);
+        preMatch.set(player.id, { ...player, rating: opening[participant.role] });
+        if (count >= model.calibrationGames || savedOpenings.has(match.id + ':' + player.id)) openings.set(player.id, cohort);
+      }
+      const teams = strength(result.composition, preMatch);
+      const snapshots: RatingSnapshot[] = result.participants.map((participant) => {
+        const player = preMatch.get(participant.player)!;
+        const snapshot = evaluate(result, participant, teams, player, recent.get(player.id) ?? []);
+        return { ...snapshot, ...(openings.has(player.id) ? { openingActiveIds: openings.get(player.id) } : {}) };
       });
+      for (const participant of result.participants) {
+        const history = roles.get(participant.player) ?? { line: 0, keeper: 0 };
+        history[participant.role]++;
+        roles.set(participant.player, history);
+      }
       for (const snapshot of snapshots) {
         const player = state.get(snapshot.player)!;
         const history = [...(recent.get(player.id) ?? []), snapshot.performance].slice(-model.recentGames);
@@ -82,17 +147,33 @@ export class Management {
       if (persist) this.db.update(matches).set({ effectiveStrength: teams, model, recalculatedAt: new Date().toISOString() }).where(eq(matches.id, match.id)).run();
       count++;
     }
-    if (persist) for (const player of state.values()) {
-      this.db.update(players).set({ rating: player.rating, appearances: player.appearances, keeperRating: player.keeperRating })
+    const opening = openingRatings(state, roles, count);
+    if (persist) for (const player of withOpeningRatings(state, opening, (id) => {
+      const player = state.get(id)!;
+      return player.hired || player.positions.includes('goleiro') ? 'keeper' : 'line';
+    }).values()) {
+      const stored = original.get(player.id)!;
+      const rating = player.appearances === 0 && stored.appearances === 0 ? stored.rating : player.rating;
+      this.db.update(players).set({ rating, appearances: player.appearances, keeperRating: player.keeperRating })
         .where(eq(players.id, player.id)).run();
     }
-    return { state, count };
+    return { state, count, opening };
   }
 
-  preview(date: string, composition: Composition, id?: number) {
-    const { state, count } = this.replay({ date, id: id ?? Number.MAX_SAFE_INTEGER });
-    validateComposition(composition, [...state.keys()], false, true);
-    return { strength: strength(composition, state), model, validMatches: count, players: [...state.values()] };
+  preview(date: string, composition: Composition, id?: number, effective = false) {
+    const { state, count, opening } = this.replay({ date, id: id ?? Number.MAX_SAFE_INTEGER });
+    validateComposition(composition, [...state.keys()], false, effective);
+    const seeded = withOpeningRatings(state, opening, (id) =>
+      composition.A.keeper === id || composition.B.keeper === id ? 'keeper' : 'line');
+    const measured = strength(composition, seeded);
+    if (!effective) {
+      const balanced = Math.abs(composition.A.players.length - composition.B.players.length) <= 1;
+      for (const side of ['A', 'B'] as const) measured[side].complete &&= balanced && composition[side].players.length <= composition.format + 2;
+    }
+    const calibration = this.calibration();
+    const validMatches = Math.min(count, calibration.validMatches);
+    return { strength: measured, model, validMatches,
+      drawAvailable: validMatches >= model.calibrationGames && calibration.drawAvailable, players: [...seeded.values()] };
   }
 
   saveMatch(input: MatchInput, id?: number) {

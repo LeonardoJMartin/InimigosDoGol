@@ -57,6 +57,7 @@ export function PublicData({ title, children, filter = true, annual = false, adm
 }
 
 function Calibration({ data }: { data: PublicSeason }) {
+  if (data.drawAvailable) return <p className="calibration-note">Modelo de escalação validado · {data.validMatches} partidas válidas no histórico.</p>;
   return <p className="calibration-note">Fase de calibração · {data.validMatches} partidas válidas coletadas (amostra inicial de {data.model.calibrationGames}).
     {' '}Sorteio inteligente indisponível até a validação do modelo.</p>;
 }
@@ -68,12 +69,13 @@ function PlayerLink({ id, data }: { id: number; data: PublicSeason }) {
 function Pitch({ composition, data }: { composition: Composition; data: PublicSeason }) {
   return <div className="management-pitch">{sides.map((side) => {
     const team = composition[side];
+    const crossed = team.players.filter((id) => composition[side === 'A' ? 'B' : 'A'].players.includes(id));
     const order = [...team.players].sort((a, b) => Number(b === team.keeper) - Number(a === team.keeper));
     return <section key={side} className="pitch-team"><h3>Equipe {side}</h3><p>{modeLabels[team.mode]}</p>
       <div className="pitch-markers">{order.map((id, index) => <div className="public-marker" key={id}>
-        <PlayerLink id={id} data={data} /><small>{id === team.keeper ? 'Gol' : index >= composition.format ? 'Rodízio' :
-          data.players.find((p) => p.id === id)?.positions.join(' / ') || 'Linha'}</small>
-      </div>)}</div><p>{team.players.length} atletas · {Math.max(0, team.players.length - composition.format)} em rodízio</p>
+        <PlayerLink id={id} data={data} /><small>{id === team.keeper ? 'Gol' : crossed.includes(id) ? 'Troca de equipe' : index >= composition.format ? 'Rodízio' :
+          team.positions?.[id] || data.players.find((p) => p.id === id)?.positions.join(' / ') || 'Linha'}</small>
+      </div>)}</div><p>{team.players.length} atletas · {crossed.length ? crossed.length + ' com troca de equipe' : Math.max(0, team.players.length - composition.format) + ' em rodízio'}</p>
     </section>;
   })}</div>;
 }

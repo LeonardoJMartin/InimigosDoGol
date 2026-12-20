@@ -33,5 +33,7 @@ export function loadConfig() {
     port,
     databasePath: resolve(apiDirectory, process.env.DATABASE_PATH ?? '../../data/inimigos-do-gol.sqlite'),
     auth,
+    approvedCalibrationVersion: process.env.CALIBRATION_APPROVED_MODEL_VERSION,
+    calibrationTestDate: local && process.env.NODE_ENV === 'test' ? process.env.CALIBRATION_TEST_DATE : undefined,
   };
 }

@@ -6,7 +6,8 @@ const id = z.number().int().positive().safe();
 const side = z.enum(['A', 'B']);
 const ids = z.array(id).max(100);
 const draftId = z.number().int().nonnegative().safe();
-const team = z.object({ players: ids, mode: z.enum(['hired', 'fixed', 'rotation']), keeper: id.nullable() }).strict();
+const team = z.object({ players: ids, mode: z.enum(['hired', 'fixed', 'rotation']), keeper: id.nullable(),
+  positions: z.record(z.string().regex(/^\d+$/), z.enum(['goleiro', 'fixo', 'ala', 'pivô'])).optional() }).strict();
 export const compositionSchema = z.object({ format: z.union([z.literal(4), z.literal(5)]), A: team, B: team }).strict();
 const resultSchema = z.object({
   composition: compositionSchema,
@@ -29,7 +30,13 @@ export const matchSchema = z.object({
   status: z.enum(['draft', 'confirmed', 'finalized', 'cancelled']),
   selected: ids, planned: compositionSchema, result: resultSchema.nullable(), cancellation: z.string().trim().max(500),
 }).strict();
-export const previewSchema = z.object({ date: matchSchema.shape.date, composition: compositionSchema, id: id.optional() }).strict();
+export const previewSchema = z.object({ date: matchSchema.shape.date, composition: compositionSchema, id: id.optional(), effective: z.boolean().optional() }).strict();
+export const drawSchema = previewSchema.omit({ effective: true }).extend({
+  selected: z.array(id).max(14),
+  locks: z.array(z.object({ player: id, side }).strict()).max(14),
+  automaticKeepers: z.boolean(),
+  previous: compositionSchema.optional(),
+}).strict();
 
 export class DomainError extends Error {}
 function require(condition: unknown, message: string): asserts condition {
@@ -43,9 +50,11 @@ export function validateComposition(composition: Composition, selected: number[]
     require(unique(team.players), 'Jogador repetido na equipe ' + side);
     require(team.players.every((player) => selected.includes(player)), 'Equipe contém jogador fora da lista.');
     require(team.keeper === null || team.players.includes(team.keeper), 'Goleiro precisa integrar a equipe ' + side);
+    require(Object.keys(team.positions ?? {}).every((id) => team.players.includes(Number(id))), 'Posição indicada para jogador fora da equipe ' + side);
     require(team.mode !== 'rotation' || team.keeper === null, 'Revezamento não possui goleiro fixo.');
     if (complete) {
       require(team.players.length >= composition.format, 'Equipe ' + side + ' possui vagas insuficientes.');
+      if (!effective) require(team.players.length <= composition.format + 2, 'Equipe ' + side + ' admite até dois jogadores em rodízio.');
       require(team.mode === 'rotation' || team.keeper !== null, 'Defina o goleiro da equipe ' + side);
     }
   }
@@ -53,6 +62,8 @@ export function validateComposition(composition: Composition, selected: number[]
   if (!effective) require(unique(assigned), 'Jogador em duas equipes planejadas.');
   if (complete) require(selected.every((player) => assigned.includes(player)), 'Todos os participantes devem integrar uma equipe.');
   if (complete && effective) require(new Set(assigned).size >= composition.format * 2, 'Participantes efetivos únicos insuficientes para o formato.');
+  if (complete && effective) require(new Set(assigned).size <= (composition.format + 2) * 2, 'Participantes efetivos únicos acima do limite do formato.');
+  if (complete && !effective) require(Math.abs(composition.A.players.length - composition.B.players.length) <= 1, 'Distribua o rodízio com diferença máxima de um atleta.');
 }
 
 function validateResult(result: Result, selected: number[]) {

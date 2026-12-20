@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Management } from './domain/service.js';
-import { DomainError, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
+import { DomainError, drawSchema, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
 import { model } from './domain/rating.js';
 import { seasonData, seasonQuery } from './public-routes.js';
 
@@ -24,9 +24,11 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   app.put('/api/admin/matches/:id', (request) => management.saveMatch(matchSchema.parse(request.body), routeId.parse(request.params).id));
   app.post('/api/admin/preview', (request) => {
     const input = previewSchema.parse(request.body);
-    const { strength, model, validMatches } = management.preview(input.date, input.composition, input.id);
-    return { strength, model, validMatches };
+    const { strength, model, validMatches, drawAvailable } = management.preview(input.date, input.composition, input.id, input.effective);
+    return { strength, model, validMatches, drawAvailable };
   });
+  app.get('/api/admin/calibration', () => management.calibration());
+  app.post('/api/admin/draw', (request) => management.draw(drawSchema.parse(request.body)));
   app.get('/api/admin/model', () => model);
   app.get('/api/admin/statistics', (request) => seasonData(management, seasonQuery.parse(request.query).season, true));
   app.get('/api/admin/visibility', () => ({ trophiesPublic: management.trophiesPublic() }));

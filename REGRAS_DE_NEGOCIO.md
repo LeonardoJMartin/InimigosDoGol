@@ -11,7 +11,7 @@ Este documento consolida as regras acordadas para o gerenciamento do futebol soc
 O sistema deverá registrar a composição das equipes, os resultados e o desempenho dos jogadores ao longo das temporadas. A partir desse histórico, deverá sugerir equipes equilibradas para cada partida e apresentar estatísticas individuais, coletivas e rankings de troféus simbólicos.
 
 - O grupo joga futebol society, normalmente uma partida de uma hora às terças-feiras no formato 5 × 5. Em situações excepcionais, poderá jogar 4 × 4 ou deixar de realizar a partida da semana.
-- Geralmente participam dez jogadores. Eventualmente há reservas ou convidados.
+- Geralmente participam doze jogadores, com um reserva em cada equipe no formato 5 × 5. As partidas poderão ter de oito a quatorze participantes, incluindo goleiros, reservas e convidados.
 - A lista de confirmação é organizada pelo WhatsApp e será transferida para o sistema pelo administrador.
 - O sistema deverá permitir que a escalação efetiva seja decidida e ajustada pelo grupo.
 
@@ -72,9 +72,10 @@ O administrador selecionará no cadastro os nomes confirmados pelo WhatsApp. Ser
 ### 5.1. Composição das equipes
 
 - A formação padrão é 5 × 5, com cinco jogadores simultaneamente por equipe, incluindo o goleiro. O administrador poderá selecionar o formato 4 × 4, que possui quatro jogadores simultaneamente por equipe, incluindo o goleiro.
-- A composição da partida poderá incluir jogadores adicionais vinculados a uma das duas equipes, os quais participarão do rodízio durante a partida.
+- A composição planejada da partida deverá admitir de oito a quatorze jogadores no total, com até dois reservas por equipe para o rodízio. Os goleiros estão incluídos na quantidade de jogadores.
 - O total de vagas simultâneas, a quantidade de jogadores em rodízio e a apresentação da quadra deverão acompanhar o formato selecionado.
-- Uma escalação poderá ser salva incompleta em preparação. Para confirmar uma formação, cada equipe deverá ter pelo menos a quantidade de jogadores do formato escolhido e a configuração do goleiro definida. Com oito ou nove atletas disponíveis, o formato 4 × 4 permite uma partida válida. Nove ou onze atletas poderão ser distribuídos com uma pessoa adicional em rodízio de um dos times.
+- Uma escalação poderá ser salva incompleta em preparação. Para confirmar uma formação, cada equipe deverá ter pelo menos a quantidade de jogadores do formato escolhido, até dois reservas e a configuração do goleiro definida. O formato 4 × 4 admite de oito a doze jogadores e o formato 5 × 5 admite de dez a quatorze. O 5 × 5 é o formato preferencial quando houver pelo menos dez jogadores.
+- Com nove, onze ou treze participantes, uma das equipes terá um jogador a mais no rodízio em uma distribuição equilibrada. Com doze participantes no 5 × 5, cada equipe terá um reserva. Com quatorze, cada equipe terá dois reservas.
 - Os jogadores selecionados devem ser identificados sem duplicidade e atribuídos a uma única equipe na composição planejada. Quando os participantes forem insuficientes, o administrador poderá alterar o formato, complementar a lista, remarcar ou cancelar a partida.
 - A escalação deverá ser apresentada visualmente na quadra, com nomes, posições quando informadas, jogadores em rodízio e ratings das equipes.
 - Trocas de equipe ocorridas durante a partida poderão ser registradas posteriormente na composição efetiva.

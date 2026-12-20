@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { Composition, Match, MatchInput, MatchStatus, Player, Preview } from '@idg/shared';
+import type { CalibrationStatus, Composition, Match, MatchInput, MatchStatus, Player, Preview } from '@idg/shared';
 import { api, message } from './api';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { CompositionEditor, freshComposition, sides, StrengthPanel } from './composition';
+import { CompositionEditor, DrawPanel, freshComposition, sides, StrengthPanel } from './composition';
 import { playerName, RatingInfo } from './players';
 import { initialResult, ResultEditor } from './result';
 
@@ -47,7 +47,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     let current = true;
     if (!actual || !form.date || Number(form.date.slice(0, 4)) < 2027) return;
     setEffectivePreview(null);
-    void api<Preview>('admin/preview', 'POST', { date: form.date, composition: actual, id })
+    void api<Preview>('admin/preview', 'POST', { date: form.date, composition: actual, id, effective: true })
       .then((result) => { if (current) setEffectivePreview(result); }).catch((failure: unknown) => { if (current) setError(message(failure)); });
     return () => { current = false; };
   }, [form.date, actual, id]);
@@ -61,6 +61,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     if (!selected) for (const side of sides) {
       const team = planned[side];
       planned[side] = { ...team, players: team.players.filter((id) => id !== player), keeper: team.keeper === player ? null : team.keeper };
+      if (team.positions) planned[side].positions = Object.fromEntries(Object.entries(team.positions).filter(([id]) => Number(id) !== player));
     }
     setForm({ ...form, selected: selected ? [...form.selected, player] : form.selected.filter((id) => id !== player), planned });
   }
@@ -103,6 +104,8 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
         <h3>Composição planejada</h3>
         <CompositionEditor prefix="planejado" composition={form.planned} players={players} selected={form.selected} onChange={(planned) => setForm({ ...form, planned })} />
         <StrengthPanel preview={preview} /><RatingInfo model={preview?.model ?? null} />
+        {!final && <DrawPanel key={id ?? form.requestKey} form={form} id={id} players={players} preview={preview}
+          onSuggestion={(planned, requested) => setForm((current) => current === requested ? { ...current, planned } : current)} />}
         {saved?.published && <details className="info-panel"><summary>Escalação originalmente divulgada</summary>
           <p>{saved.published.date} · Modelo {saved.published.version} · {saved.published.composition.format} × {saved.published.composition.format}</p>
           {sides.map((side) => <div key={side}><strong>Equipe {side} · {saved.published?.strength[side].total?.toFixed(1) ?? '—'}</strong><p>{saved.published?.composition[side].players.map((id) => playerName(players.find((p) => p.id === id), id)).join(', ')}</p></div>)}
@@ -137,11 +140,21 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
 
 export function SeasonsPage() {
   const [seasons, setSeasons] = useState<number[]>([]);
+  const [calibration, setCalibration] = useState<CalibrationStatus | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { void api<number[]>('admin/seasons').then(setSeasons).catch((failure: unknown) => setError(message(failure))); }, []);
+  useEffect(() => {
+    void Promise.all([api<number[]>('admin/seasons'), api<CalibrationStatus>('admin/calibration')])
+      .then(([years, status]) => { setSeasons(years); setCalibration(status); }).catch((failure: unknown) => setError(message(failure)));
+  }, []);
   return <><h1 className="page-title">Configurações</h1><Card className="management-card"><h2>Temporadas anuais</h2>
     <p>As temporadas são criadas automaticamente pela data local de cada partida. O rating continua entre temporadas.</p>
     {seasons.map((year) => <p key={year}>{year} · 01/01 a 31/12</p>)}
     {error && <p role="alert">{error}</p>}
-  </Card></>;
+  </Card>{calibration && <Card className="management-card"><h2>Calibração da escalação</h2>
+    <p>{calibration.validMatches} de {calibration.requiredMatches} partidas válidas · Modelo {calibration.modelVersion}</p>
+    <p>{calibration.drawAvailable ? 'Sorteio liberado' : 'Sorteio indisponível'} · {calibration.approved ? 'Modelo aprovado' : 'Aguardando aprovação do modelo'}</p>
+    <p>A expectativa da equipe A é comparada ao resultado observado (100 vitória, 50 empate, 0 derrota). A diferença indica a força A menos a força B.</p>
+    {calibration.sample.map((entry) => <p key={entry.id}>{entry.date} · #{entry.id} · {entry.format} × {entry.format} · diferença {entry.difference.toFixed(1)}
+      {' · expectativa '}{entry.predictedA.toFixed(1)} · resultado {entry.actualA} · saldo {entry.margin}</p>)}
+  </Card>}</>;
 }

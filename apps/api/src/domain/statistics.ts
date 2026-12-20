@@ -5,10 +5,11 @@ const divide = (total: number, count: number) => count ? total / count : null;
 const rate = (wins: number, draws: number, games: number) => divide(100 * (3 * wins + draws), 3 * games);
 const outcome = (margin: number): Outcome => margin > 0 ? 'win' : margin < 0 ? 'loss' : 'draw';
 
-function summary(player: Player): PublicPlayerSummary {
+function summary(player: Player, current: boolean): PublicPlayerSummary {
   const { id, name, nickname, photo, positions, active, rating, provisional } = player;
   return { id, name, nickname, photo, positions, active, rating, provisional, history: [],
-    statistics: { games: 0, wins: 0, draws: 0, losses: 0, goals: 0, assists: 0, rating: model.initial, provisional: true,
+    statistics: { games: 0, wins: 0, draws: 0, losses: 0, goals: 0, assists: 0,
+      rating: current && player.appearances === 0 ? rating : model.initial, provisional: true,
       scored: 0, conceded: 0, margin: 0, goalAverage: null, assistAverage: null, contributions: 0, contributionAverage: null,
       pointsRate: null, recent: [], bestWinStreak: 0, ratingChange: null },
     goalkeeper: { games: 0, fullGames: 0, partialGames: 0, conceded: 0, completeConceded: 0, fullAverage: null,
@@ -16,7 +17,8 @@ function summary(player: Player): PublicPlayerSummary {
 }
 
 export function statistics(players: Player[], matches: Match[], season: number | 'all') {
-  const summaries = players.map(summary);
+  const currentYear = Math.max(2027, Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date())));
+  const summaries = players.map((player) => summary(player, season === 'all' || season >= currentYear));
   const byId = new Map(summaries.map((player) => [player.id, player]));
   const pairs = new Map<string, PairStatistics>();
   const state = new Map(players.map((player) => [player.id, { streak: 0, drought: 0, keeperWins: 0, keeperDraws: 0,

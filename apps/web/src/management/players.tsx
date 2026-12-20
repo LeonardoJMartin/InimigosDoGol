@@ -13,7 +13,8 @@ export function playerName(player: Player | undefined, id?: number) {
 export function RatingInfo({ model }: { model: RatingModel | null }) {
   const percent = (value: number) => (value * 100).toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + '%';
   return <details className="info-panel"><summary>Como o rating é calculado?</summary>
-    {model && <><p>Modelo {model.version} · fase de calibração. Rating inicial {model.initial}, provisório até concluir {model.provisionalGames} partidas. Os componentes são limitados a 0–100.</p>
+    {model && <><p>Modelo {model.version}. Rating inicial {model.initial}, provisório até concluir {model.provisionalGames} partidas. Os componentes são limitados a 0–100.</p>
+      {model.initialAfterCollection && <p>Após {model.calibrationGames} partidas válidas, novos atletas começam pela média dos ratings dos atletas ativos com pelo menos {model.provisionalGames} partidas na função de linha ou gol, usando {model.initial} se ainda não houver referência.</p>}
       <p><strong>Resultado ({percent(model.weights.result)}).</strong> Vitória vale 100, empate 50 e derrota 0. A expectativa é 50 + (força da própria equipe − força adversária) × 50 ÷ {model.expectationScale}. Resultado ajustado = 50 + (resultado − expectativa) ÷ 2.</p>
       <p><strong>Saldo ({percent(model.weights.margin)}).</strong> Componente = 50 + 50 × saldo da equipe ÷ {model.marginScale}, limitado a 0–100.</p>
       <p><strong>Desempenho individual ({percent(model.weights.individual)}).</strong> Na linha, gols ({percent(model.weights.lineGoal)}) e assistências ({percent(model.weights.lineAssist)}): 100 × gols ÷ {model.goalsTarget} e 100 × assistências ÷ {model.assistsTarget}, cada componente limitado a 100. No gol, 100 − (100 ÷ {model.concededScale}) × gols sofridos por 60 minutos. Atuações conhecidas são consideradas pela média e, quando a duração ou a atribuição dos gols é insuficiente, o componente usa o valor neutro 50.</p>

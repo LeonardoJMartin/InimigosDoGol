@@ -15,7 +15,7 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 | 2 | Gestão de jogadores, partidas e motor inicial de rating | Concluída e validada por QA e CI |
 | 3 | Primeira versão do site público e publicação | API implantada internamente na VPS, publicação externa pendente |
 | 4 | Rankings completos, troféus e retrospectiva | Concluída e aprovada por QA, CI e validação interna na VPS |
-| 5 | Calibração e liberação da escalação inteligente | Planejada |
+| 5 | Calibração e liberação da escalação inteligente | Implementação local concluída, validações e coleta real em andamento |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
 A coleta da primeira temporada começará após a publicação da versão operacional, em paralelo com as etapas seguintes. A ativação do sorteio inteligente dependerá de pelo menos dez partidas realizadas e finalizadas, 4 × 4 ou 5 × 5, e da validação do algoritmo. Semanas sem jogo e cancelamentos poderão estender o período de coleta.
@@ -174,16 +174,29 @@ Estas funcionalidades utilizam os dados coletados desde o lançamento inicial e 
 
 A implementação da sugestão automática ocorrerá nesta etapa, com dados artificiais em ambiente de teste e testes automatizados enquanto a amostra real estiver sendo coletada. A liberação da sugestão automática em produção dependerá da coleta de dez partidas reais finalizadas. O rating inicial já deverá estar operacional para as escalações manuais desde a etapa 2.
 
-- [ ] Implementar o algoritmo de sugestão, as posições preferenciais opcionais, a compensação para goleiros de aluguel, bloqueios e geração de novas combinações.
-- [ ] Informar quando a quantidade de participantes ou os bloqueios inviabilizarem uma escalação, mantendo disponíveis a montagem manual e a alteração dos parâmetros da partida.
-- [ ] Testar equipes equilibradas nos dois formatos com oito, nove, dez e onze participantes, rodízio, convidados, jogadores provisórios, goleiros diferentes e equipes editadas.
+- [x] Implementar o algoritmo de sugestão, as posições preferenciais opcionais, a compensação para goleiros de aluguel, bloqueios e geração de novas combinações.
+- [x] Garantir a montagem manual e a sugestão automática para partidas com oito a quatorze participantes, incluindo goleiros, com até dois reservas por equipe. Informar quando a quantidade de participantes, o formato ou os bloqueios inviabilizarem uma escalação, mantendo disponíveis a montagem manual e a alteração dos parâmetros da partida.
+- [x] Testar equipes equilibradas com todos os totais de oito a quatorze participantes (4 × 4 de oito a doze e 5 × 5 de dez a quatorze), incluindo o cenário habitual de doze jogadores com um reserva por equipe, o de quatorze com dois reservas por equipe, os totais ímpares, convidados, jogadores provisórios, goleiros diferentes e equipes editadas.
+- [x] Validar a confirmação e a finalização das partidas com as quantidades previstas, a exibição dos reservas na quadra e a participação dos atletas do rodízio no rating e nas estatísticas.
 - [ ] Registrar pelo menos dez partidas efetivamente realizadas e finalizadas na coleta inicial, excluindo cancelamentos e semanas sem futebol.
 - [ ] Validar e calibrar os parâmetros com as partidas reais, comparando as forças estimadas com os resultados observados.
 - [ ] Reprocessar o histórico que for impactado pelos ajustes de calibração, registrar a versão do modelo e atualizar as explicações públicas de suas fórmulas.
-- [ ] Validar o bloqueio de novas sugestões caso uma correção reduza o histórico para menos de dez partidas válidas.
+- [x] Validar o bloqueio de novas sugestões caso uma correção reduza o histórico para menos de dez partidas válidas.
 - [ ] Liberar o sorteio inteligente para as rodadas seguintes.
 
 **Marco de escalação inteligente** — após dez partidas válidas e verificação do modelo, o sistema passará a sugerir times e permitirá continuar editando e recalculando as equipes livremente.
+
+**Autorização de início** — em 20 de dezembro de 2026, o responsável autorizou implementar a Etapa 5 e implantá-la internamente na VPS Oracle. A Etapa 0 e as Etapas 1 e 2 estão concluídas, e a Etapa 4 está aprovada por QA, CI e validação interna. A Etapa 3 permanece aberta pela pendência de domínio, Caddy, HTTPS e publicação externa.
+
+**Resultado da implementação** — a sugestão enumera as partições válidas com distribuição equilibrada do rodízio, bloqueios e configuração do gol. Minimiza a diferença de força usando o cálculo compartilhado com a edição manual e utiliza as posições preferenciais como critério secundário. Pode distribuir automaticamente até dois goleiros de aluguel, usar goleiros definidos pelo administrador e solicitar uma nova combinação. A quadra e a confirmação preservam a edição livre, com indicação de posições e limites do formato. As trocas efetivas de equipe preservam a participação única de cada atleta.
+
+**Modelo 1.1.0** — mantém os pesos e referências da fórmula inicial. Após dez partidas no histórico cronológico, o rating inicial de novatos utiliza a média dos atletas ativos com cinco participações na função em questão, com referência de 50 quando a amostra dessa função for insuficiente. Os participantes em retorno conservam seu rating. A coorte considerada na estreia é registrada junto ao snapshot para reprocessamentos, e as publicações históricas preservam seus valores e parâmetros originais. As explicações apresentam a regra de inicialização e a gestão disponibiliza a amostra cronológica, a diferença de força, a expectativa e o resultado observado.
+
+**Liberação condicionada** — o endpoint de sorteio exige sessão administrativa, dez partidas reais finalizadas até a data corrente e dez anteriores à escalação, além da aprovação explícita da versão do modelo. O procedimento está em [deploy](./deploy/README.md#7-aprovação-da-calibração). A aprovação em testes usa exclusivamente bancos isolados com dados artificiais. A coleta real, a calibração, eventual reprocessamento decorrente de ajustes de parâmetros e a liberação em produção permanecem pendentes.
+
+**QA independente** — a revisão identificou a necessidade de permitir vínculos efetivos adicionais decorrentes da troca de equipe, preservar o rating de novatos e inativos, apresentar o mesmo rating inicial no ranking público e sinalizar a distribuição inválida na prévia. As correções foram revalidadas com 29 testes focados e provas adicionais em SQLite isolado, inclusive troca com 14 atletas e bloqueio pela data de corte anterior à décima partida. O QA aprovou a implementação técnica sem bloqueios de código.
+
+**Validação local** — lint, TypeScript, 35 testes Vitest, builds e 8 testes Playwright aprovados, com o fluxo de sorteio, bloqueios, nova combinação e edição manual incluído em desktop e celular. Os testes de backup e restauração passaram com acesso à criação de hard links do Windows. A validação operacional sintética local também aprovou os dez casos de formato e quantidade, a correção para nove partidas, a autenticação, 100 consultas públicas e a restauração do backup.
 
 ## Etapa 6 — Evolução e fechamento anual
 

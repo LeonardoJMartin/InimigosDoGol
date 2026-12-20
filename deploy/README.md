@@ -133,3 +133,11 @@ ps -C node -o pid,rss,etime,comm
 ```
 
 Conclua a publicação somente quando os fluxos de registro e consulta em celular e desktop estiverem aprovados, a restauração verificada, o backup externo disponível, a capacidade compatível com a VPS e o serviço compartilhado saudável. Registre o SHA, a execução do CI, as evidências da produção e a aprovação QA no roadmap.
+
+## 7. Aprovação da calibração
+
+Em **Gestão → Configurações**, consulte o modelo vigente, a quantidade de partidas válidas e a comparação cronológica da força estimada com o resultado observado. A aprovação depende da revisão de pelo menos dez partidas reais finalizadas e da validação dos parâmetros. Se houver ajustes, versione o modelo, atualize as explicações, valide o reprocessamento em uma cópia isolada do banco e implante a versão aprovada.
+
+Somente após a aprovação do responsável, registre no roadmap a versão, a análise das partidas reais e a aprovação obtida. Configure `CALIBRATION_APPROVED_MODEL_VERSION` no arquivo privado de ambiente com a versão aprovada e reinicie somente o serviço IDG. Verifique a disponibilidade na gestão para uma rodada posterior à décima partida. A ausência do valor, uma versão divergente ou menos de dez partidas anteriores bloqueiam o endpoint de sugestão mesmo com sessão administrativa. A montagem manual permanece disponível.
+
+Durante os testes, use a aprovação simulada exclusivamente em bancos isolados. A configuração de produção deverá ficar sem a variável até a validação da amostra real.

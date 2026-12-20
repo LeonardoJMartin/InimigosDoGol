@@ -153,6 +153,7 @@ Os módulos de cálculo deverão funcionar independentemente da interface e da p
 - Rating da equipe composto por 75% da média dos ratings dos jogadores de linha em rodízio e 25% da força do goleiro.
 - Ativação inicial do sorteio após dez partidas efetivamente realizadas e finalizadas, considerando os formatos 5 × 5 e 4 × 4. Semanas sem futebol e cancelamentos ficam fora da amostra.
 - A fórmula de força das equipes será aplicada nos dois formatos, respeitando a quantidade de vagas simultâneas e a distribuição do rodízio.
+- O sorteio inteligente deverá contemplar de oito a quatorze participantes, incluindo goleiros e até dois jogadores em rodízio por equipe, conforme o formato selecionado.
 - As sugestões automáticas e as edições manuais utilizarão o mesmo cálculo de força.
 
 A fórmula inicial de atualização individual e a normalização dos componentes deverão estar disponíveis para a escalação manual e finalização de resultados antes do lançamento. A calibração com dados reais ocorrerá posteriormente, nos termos das [regras de negócio](./REGRAS_DE_NEGOCIO.md). O modelo deverá possuir versão e parâmetros registrados, permitindo reproduzir e recalcular os resultados por data da partida e identificador estável em caso de empate de datas. O recálculo utilizará as avaliações anteriores a cada partida e preservará a referência da composição publicada à época. O conjunto de classificações deverá ser atualizado de forma consistente, incluindo temporadas posteriores afetadas por correções. A API fornecerá os critérios e componentes efetivamente utilizados para exibição nas ações de informação do frontend.
@@ -192,7 +193,7 @@ flowchart LR
 ### 10.1. Testes prioritários
 
 - Unitários com Vitest para rating, equilíbrio nos formatos 5 × 5 e 4 × 4, goleiros, troféus, elegibilidade e desempates.
-- Integração de escalações com oito, nove, dez e onze jogadores; lista incompleta e bloqueios inviáveis; modos de goleiro; partida 0 × 0, gols sem assistência e gols contra; validação do placar e da participação efetiva.
+- Integração de escalações com todos os totais de oito a quatorze jogadores, nos formatos compatíveis com até dois reservas por equipe; lista incompleta e bloqueios inviáveis; modos de goleiro; partida 0 × 0, gols sem assistência e gols contra; validação do placar e da participação efetiva.
 - Integração das rotas, cancelamento e remarcação de partidas, correções inclusive de temporada anterior, reprocessamento cronológico do rating, finalização repetida, preservação de dados e critérios para liberação do sorteio após dez partidas.
 - Testes de autorização para acessos anônimos, sessões inválidas, domínios e origens indevidos, cadastro de gestão desabilitado para o público e visibilidade dos troféus nas consultas diretas e após alteração da configuração.
 - Fluxos de navegador com Playwright para consulta, edição de escalação, registro de resultados e transparência dos cálculos em celular e desktop.

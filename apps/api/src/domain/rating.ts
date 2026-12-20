@@ -1,7 +1,8 @@
 import type { Composition, Goal, KeeperAppearance, MatchStrength, Participation, Player, RatingModel, Result, Side, Strength, Team } from '@idg/shared';
 
 export const model: RatingModel = {
-  version: '1.0.0', initial: 50, provisionalGames: 5, recentGames: 5, calibrationGames: 10,
+  version: '1.1.0', initial: 50, provisionalGames: 5, recentGames: 5, calibrationGames: 10,
+  initialAfterCollection: 'active-consolidated-role-average',
   weights: { result: .6, margin: .2, individual: .2, lineGoal: .1, lineAssist: .1, goalkeeper: .25, line: .75 },
   keeperReferences: { hired: 70, fixed: 50, rotation: 40 },
   marginScale: 5, goalsTarget: 3, assistsTarget: 3, concededScale: 5,

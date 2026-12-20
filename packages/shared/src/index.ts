@@ -33,6 +33,7 @@ export interface Team {
   players: number[];
   mode: KeeperMode;
   keeper: number | null;
+  positions?: Record<number, Position>;
 }
 export interface Composition {
   format: Format;
@@ -94,6 +95,7 @@ export interface RatingSnapshot {
   performance: number;
   appearances: number;
   version: string;
+  openingActiveIds?: number[];
 }
 export interface PublishedLineup { composition: Composition; strength: MatchStrength; version: string; date: string; ratings: Player[]; parameters: RatingModel }
 export interface Match extends MatchInput {
@@ -123,12 +125,32 @@ export interface RatingModel {
   recentWeight: number;
   expectationScale: number;
   explanation: string;
+  initialAfterCollection?: 'active-consolidated-role-average';
 }
 export interface Preview {
   strength: MatchStrength;
   model: RatingModel;
   validMatches: number;
+  drawAvailable: boolean;
+}
 
+export interface DrawRequest {
+  date: string;
+  id?: number;
+  selected: number[];
+  composition: Composition;
+  locks: { player: number; side: Side }[];
+  automaticKeepers: boolean;
+  previous?: Composition;
+}
+export interface DrawSuggestion { composition: Composition; strength: MatchStrength }
+export interface CalibrationStatus {
+  validMatches: number;
+  requiredMatches: number;
+  modelVersion: string;
+  approved: boolean;
+  drawAvailable: boolean;
+  sample: { id: number; date: string; format: Format; difference: number; predictedA: number; actualA: number; margin: number }[];
 }
 
 export type PublicPlayer = Pick<Player, 'id' | 'name' | 'nickname' | 'photo' | 'positions' | 'active' | 'rating' | 'provisional'>;
@@ -209,6 +231,7 @@ export interface PublicSeason {
   season: number | 'all';
   model: RatingModel;
   validMatches: number;
+  drawAvailable: boolean;
   players: PublicPlayerSummary[];
   matches: PublicMatch[];
   pairs: PairStatistics[];
