@@ -120,7 +120,11 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 
 **Validação local** — instalação com lockfile congelado, migrações, lint, TypeScript, 17 testes Vitest e 8 testes Playwright aprovados após as correções QA. Os fluxos de 5 × 5 e 4 × 4 com rodízio foram verificados em desktop e celular, incluindo consulta pública da escalação, resultado corrigido, ranking e perfil. O pacote local da API passou pela verificação dos 254 links internos, migração e backup com verificação de integridade. A sintaxe do script de ativação foi validada.
 
-**Situação operacional em 20 de dezembro de 2026 (UTC)** — os dois nomes pretendidos retornaram NXDOMAIN na consulta DNS. O acesso autorizado à VPS e a configuração do DNS precisam ser confirmados para concluir a publicação, o teste de restauração e as medições na infraestrutura real.
+**Validação remota** — o commit `25e929c` foi publicado na branch `main`. O [GitHub Actions — execução nº 5](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/50576896656) concluiu com sucesso em 20 de dezembro de 2026 (UTC), incluindo a suíte completa no Linux, a preparação do pacote de API, migração, backup, verificação de integridade e publicação dos três artefatos `web-public`, `web-admin` e `api-linux-x64`.
+
+**Medição preliminar local** — usando o pacote Windows e um banco sintético com 11 atletas, a memória residente foi de 215,7 MiB em repouso e 233,6 MiB após 20 prévias de escalação, finalização, correção e 100 consultas públicas consecutivas. O conjunto SQLite (banco, WAL e SHM) utilizou cerca de 410,2 KiB durante os fluxos. A medição na VPS continua pendente; os valores locais servem de referência.
+
+**Situação operacional em 20 de dezembro de 2026 (UTC)** — os dois nomes pretendidos retornaram NXDOMAIN na consulta DNS, e o RDAP do Registro.br respondeu HTTP 404 para o domínio principal. O acesso autorizado à VPS e o domínio de publicação precisam ser confirmados. A implementação local e a entrega Linux estão aprovadas pelo QA e pelo CI. A aprovação final da Etapa 3 permanece pendente da implantação e validação de produção.
 
 ## Etapa 4 — Estatísticas completas, troféus e retrospectiva
 
