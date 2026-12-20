@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 0077
 
 # Execute como root após preparar o diretório da versão e instalar as unidades.
 [[ $# == 1 && $1 =~ ^[0-9a-f]{7,40}$ && $EUID == 0 ]]

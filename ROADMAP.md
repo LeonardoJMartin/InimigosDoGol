@@ -13,7 +13,7 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 | 0 | Regras de negócio, arquitetura e roadmap revisados | Concluída |
 | 1 | Fundação técnica e identidade visual | Concluída e validada por QA e CI |
 | 2 | Gestão de jogadores, partidas e motor inicial de rating | Concluída e validada por QA e CI |
-| 3 | Primeira versão do site público e publicação | Implementada, publicação em andamento |
+| 3 | Primeira versão do site público e publicação | API implantada internamente na VPS, publicação externa pendente |
 | 4 | Rankings completos, troféus e retrospectiva | Planejada |
 | 5 | Calibração e liberação da escalação inteligente | Planejada |
 | 6 | Melhorias e fechamento da temporada | Planejada |
@@ -105,9 +105,10 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 - [x] Exibir as ações públicas de informação sobre a fórmula de rating e da força das equipes, usando os critérios e componentes efetivamente calculados.
 - [x] Aplicar os controles de acesso da API e testar a separação entre os dois domínios.
 - [x] Validar a usabilidade do registro pós-partida e das consultas em celulares.
-- [ ] Configurar o build Linux x86-64, o serviço systemd e o Caddy, compatibilizando a operação com o sistema existente na VPS.
-- [ ] Configurar os domínios, HTTPS, armazenamento persistente, backups e validar o procedimento de restauração em ambiente separado.
-- [ ] Medir memória e espaço em disco durante os fluxos principais antes de liberar a aplicação.
+- [x] Configurar o build Linux x86-64, o runtime dedicado e o serviço systemd, preservando o sistema existente na VPS.
+- [ ] Configurar o Caddy, os dois domínios e HTTPS, após o registro do domínio pelo responsável.
+- [x] Configurar armazenamento persistente e backups locais, disponibilizar a cópia externa manual e validar a restauração em ambiente separado.
+- [x] Medir memória e espaço em disco durante os fluxos principais antes de liberar a aplicação.
 - [ ] Publicar a primeira versão operacional.
 
 **Marco de lançamento inicial** — o sistema deverá estar disponível, idealmente até a primeira rodada de 2027, com a gestão capaz de registrar os dados e atualizar o rating individual e as forças das equipes manuais. O sorteio automático será liberado posteriormente. Caso uma partida ocorra antes da publicação, seu lançamento retroativo permitirá incluí-la na temporada e na coleta.
@@ -129,6 +130,16 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 **Backup externo manual** — por decisão do responsável, o armazenamento externo será manual. A gestão oferece download autenticado de uma cópia consistente e transportável como arquivo SQLite único, confirmação explícita do armazenamento externo e lembrete quando não houver confirmação ou ela tiver mais de 30 dias. A migração preserva os dados existentes. O [procedimento de recuperação](./deploy/README.md#recuperação-em-uma-vps-nova) permite recuperar a aplicação a partir da cópia externa e do código versionado mesmo se a VPS original for perdida.
 
 **QA complementar** — o QA independente aprovou a autenticação e o isolamento do download, a confirmação e o prazo do alerta, a migração de um banco anterior, a recuperação com novo segredo de sessão, a portabilidade em arquivo único e a limpeza após interrupção do download. Os seis testes focados e as verificações adicionais passaram. A suíte local completa foi aprovada novamente, com 19 testes Vitest e 8 Playwright.
+
+**Validação remota e ativação interna** — o commit `412574c` teve aprovação no [GitHub Actions — execução nº 7](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/50578141635). Os três artefatos Linux tiveram seus hashes SHA-256 conferidos localmente e na VPS. A versão foi ativada em 20 de dezembro de 2026 às 03:59 UTC, com a cópia pré-migração preservada e a versão anterior disponível para recuperação. A API respondeu ao health check e à consulta pública pelo loopback; o download administrativo retornou HTTP 401 sem sessão e 403 no Host público. A API e o timer ficaram ativos e habilitados para reinicialização. Nenhuma porta externa foi aberta.
+
+**Restauração validada na VPS** — o backup local foi executado com sucesso. Em uma cópia isolada do banco, foram registrados 11 atletas sintéticos e uma partida, com confirmação, finalização e correção. O backup manual foi baixado, transferido para o computador do responsável, teve o SHA-256 conferido e retornou à VPS para restauração em outro banco isolado. A conta administrativa entrou com novo segredo de sessão, e foram recuperados os 11 atletas, a foto, a partida com placar 1 × 0, os gols, assistências e avaliações. As cópias sintéticas foram descartadas após a validação. O banco operacional permaneceu sem registros de teste.
+
+**Medição na infraestrutura real** — antes da implantação, havia 556 MiB de RAM disponível e 37 GiB livres em disco. Na instância isolada, o RSS passou de 129,2 MiB em repouso a 145,3 MiB após 20 prévias, finalização, correção, 100 consultas públicas e download do backup, com pico de RSS de 163,2 MiB. O SQLite em exercício, com WAL e SHM, utilizou 393,5 KiB. Durante os testes simultâneos com a API operacional, a menor memória disponível medida foi 396,7 MiB. Após a limpeza, a VPS apresentou 543 MiB disponíveis e 36 GiB livres, com runtime dedicado de 208 MiB, duas versões da aplicação de 296 MiB em conjunto, dados de 144 KiB e backups de 328 KiB. As medições não indicaram necessidade de configurar swap nesta preparação.
+
+**Preservação do sistema existente** — os serviços MyFinances e seu túnel continuaram ativos com os mesmos PIDs observados antes da implantação, mantendo a resposta HTTP local 403 na interface protegida. A API IDG permaneceu vinculada exclusivamente a `127.0.0.1:3137`.
+
+**Pendências para aprovação final da Etapa 3** — o responsável registrará o domínio futuramente. Nessa ocasião, será feita a configuração do Caddy, DNS e HTTPS, o provisionamento da conta administrativa operacional e a verificação dos dois endereços públicos. A aplicação, os backups e a restauração foram aprovados no ambiente interno. A etapa permanece aberta até a publicação externa.
 
 ## Etapa 4 — Estatísticas completas, troféus e retrospectiva
 
