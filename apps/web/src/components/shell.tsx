@@ -17,7 +17,7 @@ export function currentSeason() {
 export function Shell({ items, admin = false, children }: { items: NavigationItem[]; admin?: boolean; children: ReactNode }) {
   const [search] = useSearchParams();
   const { pathname } = useLocation();
-  const annual = pathname === '/trofeus' || pathname === '/retrospectiva';
+  const annual = pathname === '/trofeus';
   const selected = search.get('temporada');
   const filter = (admin && !annual) || (annual && selected === 'all') ? null : selected;
   const label = filter === 'all' ? 'Todo o histórico' : 'Temporada ' + (filter && /^\d{4}$/.test(filter) && Number(filter) >= 2027 ? filter : currentSeason());
@@ -28,7 +28,7 @@ export function Shell({ items, admin = false, children }: { items: NavigationIte
         <div className="header-bar content-width">
           <Link to="/" className="brand" aria-label={admin ? 'Início da gestão' : 'Início do Inimigos do Gol'}>
             <Crest />
-            <span><span className="brand-name">INIMIGOS <span>DO GOL</span></span><span className="brand-subtitle">{admin ? 'Área de gestão' : 'Futebol society'}</span></span>
+            <span><span className="brand-name">INIMIGOS <span>DO GOL</span></span><span className="brand-subtitle">{admin ? 'Área de gestão' : 'Futebol Clube'}</span></span>
           </Link>
           <span className="season-label">{label}</span>
         </div>
@@ -39,7 +39,7 @@ export function Shell({ items, admin = false, children }: { items: NavigationIte
         </nav>
       </header>
       <main id="conteudo" tabIndex={-1} className="content-width flex-1 main-content">{children}</main>
-      <footer className="site-footer"><div className="content-width footer-content"><span>Inimigos do Gol</span><span>{label} · {admin ? 'Gestão' : 'Futebol society'}</span></div></footer>
+      <footer className="site-footer"><div className="content-width footer-content"><span>Inimigos do Gol</span><span>{label} · {admin ? 'Gestão' : 'Futebol Clube'}</span></div></footer>
     </div>
   );
 }

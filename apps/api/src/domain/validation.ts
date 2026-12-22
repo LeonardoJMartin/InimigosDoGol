@@ -10,6 +10,7 @@ const team = z.object({ players: ids, mode: z.enum(['hired', 'fixed', 'rotation'
   positions: z.record(z.string().regex(/^\d+$/), z.enum(['goleiro', 'fixo', 'ala', 'pivô'])).optional() }).strict();
 export const compositionSchema = z.object({ format: z.union([z.literal(4), z.literal(5)]), A: team, B: team }).strict();
 const resultSchema = z.object({
+  teamNames: z.object({ A: z.string().trim().max(60), B: z.string().trim().max(60) }).strict().optional(),
   composition: compositionSchema,
   participants: z.array(z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']) }).strict()).max(100),
   score: z.object({ A: z.number().int().min(0).max(200), B: z.number().int().min(0).max(200) }).strict(),
@@ -47,23 +48,23 @@ const unique = (values: unknown[]) => new Set(values).size === values.length;
 export function validateComposition(composition: Composition, selected: number[], complete: boolean, effective = false) {
   for (const side of sides) {
     const team = composition[side];
-    require(unique(team.players), 'Jogador repetido na equipe ' + side);
-    require(team.players.every((player) => selected.includes(player)), 'Equipe contém jogador fora da lista.');
-    require(team.keeper === null || team.players.includes(team.keeper), 'Goleiro precisa integrar a equipe ' + side);
-    require(Object.keys(team.positions ?? {}).every((id) => team.players.includes(Number(id))), 'Posição indicada para jogador fora da equipe ' + side);
+    require(unique(team.players), 'Jogador repetido no time ' + side);
+    require(team.players.every((player) => selected.includes(player)), 'Time contém jogador fora da lista.');
+    require(team.keeper === null || team.players.includes(team.keeper), 'Goleiro precisa integrar o time ' + side);
+    require(Object.keys(team.positions ?? {}).every((id) => team.players.includes(Number(id))), 'Posição indicada para jogador fora do time ' + side);
     require(team.mode !== 'rotation' || team.keeper === null, 'Revezamento não possui goleiro fixo.');
     if (complete) {
-      require(team.players.length >= composition.format, 'Equipe ' + side + ' possui vagas insuficientes.');
-      if (!effective) require(team.players.length <= composition.format + 2, 'Equipe ' + side + ' admite até dois jogadores em rodízio.');
-      require(team.mode === 'rotation' || team.keeper !== null, 'Defina o goleiro da equipe ' + side);
+      require(team.players.length >= composition.format, 'Time ' + side + ' possui vagas insuficientes.');
+      if (!effective) require(team.players.length <= composition.format + 2, 'Time ' + side + ' admite até dois jogadores em rodízio.');
+      require(team.mode === 'rotation' || team.keeper !== null, 'Defina o goleiro do time ' + side);
     }
   }
   const assigned = [...composition.A.players, ...composition.B.players];
-  if (!effective) require(unique(assigned), 'Jogador em duas equipes planejadas.');
-  if (complete) require(selected.every((player) => assigned.includes(player)), 'Todos os participantes devem integrar uma equipe.');
+  if (!effective) require(unique(assigned), 'Jogador em dois times planejados.');
+  if (complete) require(selected.every((player) => assigned.includes(player)), 'Todos os participantes devem integrar um time.');
   if (complete && effective) require(new Set(assigned).size >= composition.format * 2, 'Participantes efetivos únicos insuficientes para o formato.');
   if (complete && effective) require(new Set(assigned).size <= (composition.format + 2) * 2, 'Participantes efetivos únicos acima do limite do formato.');
-  if (complete && !effective) require(Math.abs(composition.A.players.length - composition.B.players.length) <= 1, 'Distribua o rodízio com diferença máxima de um atleta.');
+  if (complete && !effective) require(Math.abs(composition.A.players.length - composition.B.players.length) <= 1, 'Distribua o rodízio com diferença máxima de um jogador.');
 }
 
 function validateResult(result: Result, selected: number[]) {
@@ -74,7 +75,7 @@ function validateResult(result: Result, selected: number[]) {
   validateComposition(result.composition, actual, true, true);
   const belongs = (player: number, side: Side) => participants.some((entry) => entry.player === player && entry.sides.includes(side));
   for (const entry of participants) {
-    require(unique(entry.sides) && entry.sides.includes(entry.reference), 'Equipe de referência deve corresponder à participação.');
+    require(unique(entry.sides) && entry.sides.includes(entry.reference), 'Time de referência deve corresponder à participação.');
     for (const side of sides) require(entry.sides.includes(side) === result.composition[side].players.includes(entry.player), 'Vínculos efetivos inconsistentes.');
   }
 
@@ -87,25 +88,25 @@ function validateResult(result: Result, selected: number[]) {
     require(entries.every((entry) => !entry.full || entry.minutes === null || entry.minutes === 60), 'Atuação integral deve ter 60 minutos.');
     require(entries.every((entry) => entry.full || entry.minutes !== 60), 'Atuação parcial deve ter menos de 60 minutos.');
     require(entries.reduce((sum, entry) => sum + (entry.full ? 60 : entry.minutes ?? 0), 0) <= 60, 'Tempo total no gol superior a 60 minutos.');
-    require(!entries.some((entry) => entry.full) || entries.length === 1, 'Uma atuação integral exclui outras atuações no gol da mesma equipe.');
-    require(entries.every((entry) => !entry.full || (team.mode !== 'rotation' && entry.player === team.keeper)), 'Atuação integral exige goleiro fixo identificado na equipe.');
+    require(!entries.some((entry) => entry.full) || entries.length === 1, 'Uma atuação integral exclui outras atuações no gol do mesmo time.');
+    require(entries.every((entry) => !entry.full || (team.mode !== 'rotation' && entry.player === team.keeper)), 'Atuação integral exige goleiro fixo identificado no time.');
     if (team.mode !== 'rotation') require(entries.some((entry) => entry.player === team.keeper), 'Atuação do goleiro fixo ausente.');
   }
   for (const entry of participants) {
     const acts = keepers.filter((keeper) => keeper.player === entry.player);
-    require(acts.reduce((total, keeper) => total + (keeper.full ? 60 : keeper.minutes ?? 0), 0) <= 60, 'Tempo total do atleta no gol superior a 60 minutos.');
+    require(acts.reduce((total, keeper) => total + (keeper.full ? 60 : keeper.minutes ?? 0), 0) <= 60, 'Tempo total do jogador no gol superior a 60 minutos.');
     require(!acts.some((keeper) => keeper.full) || entry.role === 'keeper', 'Atuação integral exige função predominante goleiro.');
     require(entry.role !== 'keeper' || acts.length > 0, 'Função goleiro exige atuação identificada.');
     require(!acts.some((keeper) => keeper.full) || entry.sides.length === 1, 'Goleiro integral não pode atuar nos dois lados.');
   }
 
   for (const goal of result.goals) {
-    require(belongs(goal.author, goalSide(goal)), 'Autor incompatível com a equipe do gol.');
+    require(belongs(goal.author, goalSide(goal)), 'Autor incompatível com o time do gol.');
     require(!goal.own || goal.assist === null, 'Gol contra não possui assistência.');
     require(goal.assist === null || (goal.assist !== goal.author && belongs(goal.assist, goal.side)), 'Assistência inválida.');
     require(goal.concededBy === null || keepers.some((entry) => entry.player === goal.concededBy && entry.side === opposite(goal.side)), 'Goleiro que sofreu o gol não possui atuação no gol adversário.');
   }
-  for (const side of sides) require(result.goals.filter((goal) => goal.side === side).length === result.score[side], 'Placar não corresponde aos eventos da equipe ' + side);
+  for (const side of sides) require(result.goals.filter((goal) => goal.side === side).length === result.score[side], 'Placar não corresponde aos eventos do time ' + side);
   return { ...result, keepers };
 }
 

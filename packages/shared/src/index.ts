@@ -9,6 +9,7 @@ export interface BackupStatus {
 }
 
 export type Side = 'A' | 'B';
+export type TeamNames = Record<Side, string>;
 export type Format = 4 | 5;
 export type KeeperMode = 'hired' | 'fixed' | 'rotation';
 export type Position = 'goleiro' | 'fixo' | 'ala' | 'pivô';
@@ -60,6 +61,7 @@ export interface KeeperAppearance {
   minutes: number | null;
 }
 export interface Result {
+  teamNames?: TeamNames;
   composition: Composition;
   participants: Participation[];
   score: Record<Side, number>;
@@ -215,7 +217,7 @@ export interface PublicMatch {
   originalDate: string | null;
   originalLineup: PublicLineup | null;
   lineup: PublicLineup | null;
-  played: Pick<Result, 'composition' | 'score' | 'participants' | 'goals'> | null;
+  played: Pick<Result, 'composition' | 'score' | 'participants' | 'goals' | 'teamNames'> | null;
   effectiveStrength: MatchStrength | null;
   model: RatingModel | null;
   recalculatedAt: string | null;

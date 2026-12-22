@@ -21,7 +21,7 @@ function publication(match: Match): PublicMatch | null {
     id: match.id, date: match.date, status,
     originalDate: match.published?.date ?? null, lineup: publicLineup(published),
     originalLineup: publicLineup(match.published),
-    played: played ? { composition: played.composition, score: played.score,
+    played: played ? { composition: played.composition, score: played.score, teamNames: played.teamNames,
       participants: played.participants, goals: played.goals } : null,
     effectiveStrength: played ? match.effectiveStrength : null,
     model: played ? match.model : null,

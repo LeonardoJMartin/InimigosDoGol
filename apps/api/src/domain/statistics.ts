@@ -176,7 +176,7 @@ export function trophies(data: ReturnType<typeof statistics>): TrophyRanking[] {
   rank('vencedor', 'Vencedor do Ano', 'Maior quantidade de vitórias.', 'vitórias', 1, games, individual(p => p.statistics.wins));
   rank('matador', 'Matador', 'Maior média de gols por partida.', 'gols/partida', 15, games, individual(p => p.statistics.goalAverage));
   rank('muralha', 'Muralha', 'Menor média de gols sofridos em partidas completas no gol.', 'gols/partida', 10, keeperGames, individual(p => p.goalkeeper.fullAverage, full), true);
-  rank('melhor-dupla', 'Melhor Dupla', 'Maior aproveitamento juntos pela equipe de referência.', '%', 10, pairGames, duos);
+  rank('melhor-dupla', 'Melhor Dupla', 'Maior aproveitamento juntos pelo time de referência.', '%', 10, pairGames, duos);
   rank('presenca', 'Presença Garantida', 'Maior quantidade de participações efetivas.', 'partidas', 1, games, individual(p => p.statistics.games));
   rank('revelacao', 'Revelação do Ano', 'Maior evolução do rating desde a abertura da temporada ou desde a quinta participação quando provisório.', 'pontos de rating', 15, games, individual(p => data.revelation.get(p.id) ?? null));
   rank('inimigo', 'Inimigo do Gol', 'Menor média de gols nas partidas em que atuou na linha.', 'gols/partida', 15, lineGames, individual(p => divide(metrics(p).lineGoals, line(p)), line), true);
@@ -184,9 +184,9 @@ export function trophies(data: ReturnType<typeof statistics>): TrophyRanking[] {
   rank('pe-frio', 'Pé Frio', 'Menor aproveitamento de pontos.', '%', 15, games, individual(p => p.statistics.pointsRate), true);
   rank('garcom-ferias', 'Garçom de Férias', 'Menor média de assistências nas partidas em que atuou na linha.', 'assistências/partida', 15, lineGames, individual(p => divide(metrics(p).lineAssists, line(p)), line), true);
   rank('mao-alface', 'Mão de Alface', 'Maior média de gols sofridos em partidas completas no gol.', 'gols/partida', 10, keeperGames, individual(p => p.goalkeeper.fullAverage, full));
-  rank('dupla-zica', 'Dupla da Zica', 'Menor aproveitamento juntos pela equipe de referência.', '%', 10, pairGames, duos, true);
+  rank('dupla-zica', 'Dupla da Zica', 'Menor aproveitamento juntos pelo time de referência.', '%', 10, pairGames, duos, true);
   rank('jejum', 'Jejum Eterno', 'Maior sequência de partidas na linha sem marcar gol.', 'partidas', 15, lineGames, individual(p => metrics(p).bestDrought, line));
-  rank('prejuizo', 'Artilheiro do Prejuízo', 'Maior quantidade de gols válidos pela equipe que perdeu, conforme a equipe do evento.', 'gols', 1, games, individual(p => metrics(p).losingGoals));
+  rank('prejuizo', 'Artilheiro do Prejuízo', 'Maior quantidade de gols válidos pelo time que perdeu, conforme o time do evento.', 'gols', 1, games, individual(p => metrics(p).losingGoals));
   rank('empate', 'Rei do Empate', 'Maior quantidade de empates.', 'empates', 1, games, individual(p => p.statistics.draws));
   return rankings;
 }

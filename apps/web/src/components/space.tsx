@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { BrowserRouter, matchPath, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, matchPath, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { FoundationPage, Home, NotFound } from './pages';
 import { Shell, type NavigationItem } from './shell';
 
@@ -11,7 +11,8 @@ interface SpaceProps {
 }
 
 export function SpaceContent({ items, admin = false, pages = {}, notice }: SpaceProps) {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
+  const navigationType = useNavigationType();
   const previousPath = useRef(pathname);
 
   useEffect(() => {
@@ -23,9 +24,10 @@ export function SpaceContent({ items, admin = false, pages = {}, notice }: Space
 
     if (previousPath.current !== pathname) {
       previousPath.current = pathname;
-      document.getElementById('conteudo')?.focus();
+      document.getElementById('conteudo')?.focus({ preventScroll: true });
+      if (!hash && navigationType !== 'POP') window.scrollTo({ top: 0, behavior: 'instant' });
     }
-  }, [pathname, items, admin]);
+  }, [pathname, hash, navigationType, items, admin]);
 
   return <Shell items={items} admin={admin}>{notice}<Routes>
     <Route path="/" element={pages['/'] ?? <Home items={items} admin={admin} />} />

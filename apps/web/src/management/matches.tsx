@@ -6,6 +6,7 @@ import { Card } from '../components/ui/card';
 import { CompositionEditor, DrawPanel, freshComposition, sides, StrengthPanel } from './composition';
 import { playerName, RatingInfo } from './players';
 import { initialResult, ResultEditor } from './result';
+import { defaultTeamNames, formatMatchScore, teamNamesFor } from '../lib/team-names';
 
 const statusLabel: Record<MatchStatus, string> = { draft: 'Em preparação', confirmed: 'Confirmada', finalized: 'Finalizada', cancelled: 'Cancelada' };
 const blank = (): MatchInput => ({ requestKey: crypto.randomUUID(), date: new Date().getFullYear() >= 2027 ? new Date().toLocaleDateString('sv-SE') : '2027-01-05',
@@ -77,14 +78,14 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const visible = matches.filter((match) => !year || String(match.season) === year).slice().reverse();
   return <>
     <h1 className="page-title">{lineup ? 'Escalação' : 'Partidas'}</h1>
-    <p className="page-description">{lineup ? 'Lista semanal do WhatsApp, montagem manual e força das equipes.' : 'Registro, histórico e correções dos resultados.'}</p>
+    <p className="page-description">{lineup ? 'Lista semanal do WhatsApp, montagem manual e força dos times.' : 'Registro, histórico e correções dos resultados.'}</p>
     <div className="match-layout">
       <Card className="management-card match-history">
         <h2>Histórico de partidas</h2><Button onClick={reset}>Nova partida</Button>
         <label>Temporada<select value={year} onChange={(e) => setYear(e.target.value)}><option value="">Todas</option>{seasons.map((season) => <option key={season}>{season}</option>)}</select></label>
         <div className="record-list">{visible.map((match) => <button type="button" className={'history-item' + (match.id === id ? ' selected' : '')} key={match.id} onClick={() => open(match)}>
           <strong>{match.date.split('-').reverse().join('/')} · #{match.id}</strong><span>{statusLabel[match.status]} · {match.result?.composition.format ?? match.planned.format} × {match.result?.composition.format ?? match.planned.format}</span>
-          {match.status === 'finalized' && <span>Placar {match.result?.score.A} × {match.result?.score.B}</span>}
+          {match.status === 'finalized' && match.result && <span>Placar {formatMatchScore(match.result)}</span>}
           {match.status === 'cancelled' && <span>{match.cancellation || 'Sem motivo informado'}</span>}
         </button>)}</div>
         {!visible.length && <p className="muted">Nenhuma partida registrada nesta temporada.</p>}
@@ -101,18 +102,18 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
           <label className="check-label roster-item" key={player.id}><input type="checkbox" checked={form.selected.includes(player.id)} onChange={(e) => toggle(player.id, e.target.checked)} />
             {playerName(player)}{!player.active && ' (inativo)'}</label>)}</div>
         <p>{form.selected.length} selecionados</p>
-        <h3>Composição planejada</h3>
+        <h3>Escalação planejada</h3>
         <CompositionEditor prefix="planejado" composition={form.planned} players={players} selected={form.selected} onChange={(planned) => setForm({ ...form, planned })} />
         <StrengthPanel preview={preview} /><RatingInfo model={preview?.model ?? null} />
         {!final && <DrawPanel key={id ?? form.requestKey} form={form} id={id} players={players} preview={preview}
           onSuggestion={(planned, requested) => setForm((current) => current === requested ? { ...current, planned } : current)} />}
         {saved?.published && <details className="info-panel"><summary>Escalação originalmente divulgada</summary>
           <p>{saved.published.date} · Modelo {saved.published.version} · {saved.published.composition.format} × {saved.published.composition.format}</p>
-          {sides.map((side) => <div key={side}><strong>Equipe {side} · {saved.published?.strength[side].total?.toFixed(1) ?? '—'}</strong><p>{saved.published?.composition[side].players.map((id) => playerName(players.find((p) => p.id === id), id)).join(', ')}</p></div>)}
+          {sides.map((side) => <div key={side}><strong>{defaultTeamNames[side]} · {saved.published?.strength[side].total?.toFixed(1) ?? '—'}</strong><p>{saved.published?.composition[side].players.map((id) => playerName(players.find((p) => p.id === id), id)).join(', ')}</p></div>)}
         </details>}
         {saved?.lastPublished && JSON.stringify(saved.lastPublished) !== JSON.stringify(saved.published) && <details className="info-panel"><summary>Última escalação divulgada</summary>
           <p>{saved.lastPublished.date} · {saved.lastPublished.composition.format} × {saved.lastPublished.composition.format}</p>
-          {sides.map((side) => <p key={side}>Equipe {side} · {saved.lastPublished?.strength[side].total?.toFixed(1)} · {saved.lastPublished?.composition[side].players.map((id) => playerName(players.find((p) => p.id === id), id)).join(', ')}</p>)}
+          {sides.map((side) => <p key={side}>{defaultTeamNames[side]} · {saved.lastPublished?.strength[side].total?.toFixed(1)} · {saved.lastPublished?.composition[side].players.map((id) => playerName(players.find((p) => p.id === id), id)).join(', ')}</p>)}
         </details>}
         {!final && <div className="row">
           <Button disabled={pending} variant="outline" onClick={() => void save('draft')}>Salvar preparação</Button>
@@ -122,7 +123,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
         <h3>Registro de resultado</h3>
         {form.result ? <>
           <ResultEditor result={form.result} selected={form.selected} players={players} onChange={(result) => setForm({ ...form, result })} />
-          <h3>Forças efetivas</h3><StrengthPanel preview={effectivePreview} />
+          <h3>Forças efetivas</h3><StrengthPanel preview={effectivePreview} teamNames={teamNamesFor(form.result)} />
           {final && <p className="muted">A correção é aplicada somente após finalização válida. O histórico posterior será recalculado.</p>}
           <Button disabled={pending} onClick={() => void save('finalized')}>{final ? 'Concluir correção' : 'Finalizar partida'}</Button>
         </> : <Button variant="outline" onClick={() => setForm({ ...form, result: initialResult(form.planned) })}>Registrar resultado (inclusive retroativo)</Button>}
@@ -153,7 +154,7 @@ export function SeasonsPage() {
   </Card>{calibration && <Card className="management-card"><h2>Calibração da escalação</h2>
     <p>{calibration.validMatches} de {calibration.requiredMatches} partidas válidas · Modelo {calibration.modelVersion}</p>
     <p>{calibration.drawAvailable ? 'Sorteio liberado' : 'Sorteio indisponível'} · {calibration.approved ? 'Modelo aprovado' : 'Aguardando aprovação do modelo'}</p>
-    <p>A expectativa da equipe A é comparada ao resultado observado (100 vitória, 50 empate, 0 derrota). A diferença indica a força A menos a força B.</p>
+    <p>A expectativa do time A é comparada ao resultado observado (100 vitória, 50 empate, 0 derrota). A diferença indica a força A menos a força B.</p>
     {calibration.sample.map((entry) => <p key={entry.id}>{entry.date} · #{entry.id} · {entry.format} × {entry.format} · diferença {entry.difference.toFixed(1)}
       {' · expectativa '}{entry.predictedA.toFixed(1)} · resultado {entry.actualA} · saldo {entry.margin}</p>)}
   </Card>}</>;

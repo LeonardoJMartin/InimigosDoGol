@@ -31,12 +31,15 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   await page.getByLabel('Data local').fill(year + '-02-01');
   await page.getByLabel('Buscar na lista').fill(prefix);
   for (const player of players) await page.getByLabel(player.name + ' · #' + player.id, { exact: true }).check();
-  await page.getByText('Bloquear jogadores em uma equipe', { exact: true }).click();
+  await page.getByText('Bloquear jogadores em um time', { exact: true }).click();
   const locked = players[0]!;
-  await page.locator('details').filter({ hasText: 'Bloquear jogadores em uma equipe' }).getByLabel(locked.name + ' · #' + locked.id).selectOption('A');
+  await page.locator('details').filter({ hasText: 'Bloquear jogadores em um time' }).getByLabel(locked.name + ' · #' + locked.id).selectOption('A');
   await page.getByRole('button', { name: 'Gerar escalação' }).click();
   await expect(page.getByLabel('planejado - ' + locked.name + ' · #' + locked.id)).toHaveValue('A');
-  await expect(page.getByText('6 atletas · 1 em rodízio', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('5 jogadores · 1 reserva', { exact: true })).toHaveCount(2);
+  const keeperMode = page.getByRole('group', { name: 'Gol - Time colete', exact: true }).getByLabel('Modalidade');
+  await expect(keeperMode.locator('option')).toHaveText(['Goleiro fixo', 'Revezamento']);
+  await expect(keeperMode).toHaveValue('fixed');
   const before = await Promise.all(players.map((player) => page.getByLabel('planejado - ' + player.name + ' · #' + player.id).inputValue()));
   await page.getByRole('button', { name: 'Nova combinação' }).click();
   await expect.poll(async () => Promise.all(players.map((player) => page.getByLabel('planejado - ' + player.name + ' · #' + player.id).inputValue()))).not.toEqual(before);
@@ -51,7 +54,7 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   await assignment.selectOption(other);
   await expect(assignment).toHaveValue(other);
   await page.getByLabel('planejado - ' + swap.name + ' · #' + swap.id).selectOption(original);
-  await expect(page.getByText('Composição incompleta', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Escalação incompleta', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Confirmar escalação' }).click();
   await expect(page.getByText('Partida salva. Confirmada.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

@@ -114,7 +114,7 @@ describe('Gestão e reprocessamento', () => {
     const crossover = { ...composition, B: team([1, 5, 6, 7, 8], 'rotation') };
     const mixed = result(crossover);
     mixed.keepers = [{ player: 1, side: 'A', full: false, minutes: 40 }, { player: 1, side: 'B', full: false, minutes: 40 }];
-    expect(() => management.saveMatch({ ...initial, status: 'finalized', result: mixed })).toThrow(/atleta/);
+    expect(() => management.saveMatch({ ...initial, status: 'finalized', result: mixed })).toThrow(/jogador/);
     expect(management.matches()).toHaveLength(0);
   });
 

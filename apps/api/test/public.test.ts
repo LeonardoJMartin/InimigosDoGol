@@ -6,6 +6,7 @@ import { applyMigrations } from '../src/db/migrations.js';
 import { Management } from '../src/domain/service.js';
 import { provisionAdmin } from '../src/auth.js';
 import { statistics } from '../src/domain/statistics.js';
+import { matchSchema } from '../src/domain/validation.js';
 
 const origin = 'https://gestao.inimigosdogol.com.br';
 const publicOrigin = 'https://inimigosdogol.com.br';
@@ -80,6 +81,21 @@ it('contabiliza somente participações efetivas, gols válidos e rating do per�
   expect((await read()).players.find((p) => p.id === 2)?.statistics.games).toBe(0);
   expect((await read()).matches[0]).toMatchObject({ id: first.id, status: 'cancelled', played: null, recalculatedAt: null });
   expect((await read('2028')).players.find((p) => p.id === 2)?.history[0]?.before).toBe(50);
+});
+it('publica os nomes personalizados dos times somente após finalizar a partida', async () => {
+  const teamNames = { A: 'Panelinha FC', B: 'Azar FC' };
+  const draft = matchSchema.parse({ ...input, status: 'confirmed', result: { ...result, teamNames: { A: ' Panelinha FC ', B: 'Azar FC' } } });
+  const confirmed = management.saveMatch(draft);
+  expect(confirmed.result?.teamNames).toEqual(teamNames);
+  expect((await read()).matches[0]?.played).toBeNull();
+  const finalized = management.saveMatch({ ...draft, status: 'finalized' }, confirmed.id);
+  expect(finalized.result?.teamNames).toEqual(teamNames);
+  expect((await read()).matches[0]?.played?.teamNames).toEqual(teamNames);
+  const renamed = { ...teamNames, B: 'Quase FC' };
+  const corrected = management.saveMatch({ ...draft, status: 'finalized', result: { ...result, teamNames: renamed } }, confirmed.id);
+  expect(corrected.ratings).toEqual(finalized.ratings);
+  expect((await read()).matches[0]?.played?.teamNames).toEqual(renamed);
+  expect(matchSchema.safeParse({ ...draft, result: { ...result, teamNames: { ...teamNames, A: 'a'.repeat(61) } } }).success).toBe(false);
 });
 it('separa domínios, origens e operações mesmo com sessão válida e mantém troféus indisponíveis', async () => {
   const adminHost = new URL(origin).host;

@@ -14,10 +14,12 @@ test('navegação pública, rota direta e troféus ocultos', async ({ page }) =>
   const navigation = page.getByRole('navigation', { name: 'Navegação pública' });
   await expect(navigation.getByRole('link', { name: 'Troféus' })).toHaveCount(0);
   await expect(navigation.getByRole('link', { name: 'Configurações' })).toHaveCount(0);
+  await expect(navigation.getByRole('link', { name: 'Retrospectiva' })).toHaveCount(0);
   await navigation.getByRole('link', { name: 'Ranking' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ranking');
   await expect(page).toHaveTitle('Ranking | Inimigos do Gol');
   await expect(page.getByRole('main')).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect(navigation.getByRole('link', { name: 'Ranking' })).toHaveAttribute('aria-current', 'page');
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ranking');
@@ -30,6 +32,23 @@ test('navegação pública, rota direta e troféus ocultos', async ({ page }) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('abre as seções públicas no topo pelo menu e pelos atalhos da página inicial', async ({ page }) => {
+  await page.goto(publicUrl);
+  const navigation = page.getByRole('navigation', { name: 'Navegação pública' });
+  for (const [label, path] of [['Jogadores', '/jogadores'], ['Escalação', '/escalacao'], ['Partidas', '/partidas']] as const) {
+    const shortcut = page.getByRole('main').getByRole('link', { name: new RegExp(`^${label} `) });
+    await shortcut.scrollIntoViewIfNeeded();
+    await shortcut.click();
+    await expect(page).toHaveURL(publicUrl + path);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(label);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await navigation.getByRole('link', { name: 'Início', exact: true }).click();
+    await expect(page).toHaveURL(publicUrl + '/');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('A nossa temporada');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  }
+});
+
 test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
   await page.goto(adminUrl);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Acesso à gestão');
@@ -39,6 +58,7 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gestão do futebol');
   await expect(page).toHaveTitle('Gestão | Inimigos do Gol');
   const navigation = page.getByRole('navigation', { name: 'Navegação administrativa' });
+  await expect(navigation.getByRole('link', { name: 'Retrospectiva' })).toHaveCount(0);
   await navigation.getByRole('link', { name: 'Jogadores' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Jogadores');
   await expect(page).toHaveTitle('Jogadores | Gestão | Inimigos do Gol');
@@ -69,7 +89,7 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
       await expect(visitor.getByRole('heading', { name: 'Goleador do Ano' })).toBeVisible();
       await expect(visitor.getByRole('navigation').getByRole('link', { name: 'Troféus' })).toBeVisible();
       await visitor.goto(publicUrl + '/retrospectiva');
-      await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Retrospectiva');
+      await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Página indisponível');
     } finally {
       await toggle.uncheck();
       await expect(page.getByText('Divulgação pública desabilitada.', { exact: true })).toBeVisible();

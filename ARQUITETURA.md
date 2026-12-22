@@ -166,7 +166,7 @@ O Better Auth gerenciará o login e as sessões. Inicialmente haverá uma conta 
 - A sessão administrativa utilizará cookies seguros e restritos ao domínio de gestão.
 - As operações administrativas deverão exigir sessão válida e autorização no servidor.
 - A configuração de domínio e origem deverá ser validada pelo backend a partir de dados confiáveis do proxy. Os endpoints públicos retornarão somente campos apropriados à consulta pública.
-- A visibilidade dos troféus será aplicada no backend e em todas as páginas públicas, incluindo retrospectiva e histórico. Em caso de uso de cache, a alteração da visibilidade deverá invalidar imediatamente o conteúdo de troféus antes da próxima consulta pública.
+- A visibilidade dos troféus será aplicada no backend e em todas as páginas públicas que os exibem, incluindo as conquistas no perfil do jogador. Em caso de uso de cache, a alteração da visibilidade deverá invalidar imediatamente o conteúdo de troféus antes da próxima consulta pública.
 - Segredos, credenciais, chaves de sessão e dados reais de produção ficarão fora do repositório Git e dos diretórios públicos.
 - A configuração do proxy, os limites para tentativas de login e as origens aceitas serão definidos para o ambiente de produção.
 

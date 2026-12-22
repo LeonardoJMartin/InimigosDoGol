@@ -257,7 +257,7 @@ Os jogadores que atuarem no gol deverão possuir indicadores específicos.
 
 Uma partida integralmente disputada por um goleiro fixo terá todos os gols sofridos de sua equipe atribuídos a ele. Em atuações parciais, apenas os gols identificados serão atribuídos individualmente. A média por 60 minutos em atuações parciais será utilizada somente quando o tempo de atuação e a atribuição dos gols sofridos estiverem completos. As atuações parciais poderão constar no perfil, e a média utilizada nos troféus de goleiros considerará exclusivamente as partidas completas no gol.
 
-## 11. Troféus simbólicos e retrospectiva anual
+## 11. Troféus simbólicos e conquistas da temporada
 
 Os troféus serão reconhecimentos simbólicos baseados nas classificações estatísticas de cada temporada. O sistema deverá calcular os rankings dos troféus ao longo do ano e permitir a identificação dos primeiros colocados e dos líderes ao encerramento da temporada.
 
@@ -308,7 +308,7 @@ Cada ranking de troféu deverá exibir seu critério, os requisitos de participa
 
 Os goleiros de aluguel poderão participar dos rankings dos troféus para os quais estejam elegíveis, incluindo o Troféu Muralha.
 
-O sistema também deverá oferecer uma retrospectiva anual com as estatísticas individuais dos atletas. Os resultados e o histórico dos troféus simbólicos integrantes dessa retrospectiva estarão sujeitos à mesma configuração de visibilidade.
+O perfil do jogador exibirá as lideranças nos troféus da temporada selecionada quando a divulgação pública estiver habilitada. Empates na primeira colocação aparecerão no perfil de cada jogador elegível.
 
 ## 12. Estrutura do site
 
@@ -317,10 +317,9 @@ O sistema também deverá oferecer uma retrospectiva anual com as estatísticas 
 | Início | Visão geral, próxima partida e destaques. |
 | Escalação | Composição confirmada das equipes e respectivas forças na quadra. |
 | Ranking | Classificação geral, classificação de goleiros e indicadores. |
-| Jogadores | Perfis, estatísticas individuais e histórico. |
+| Jogadores | Perfis, estatísticas individuais, histórico e conquistas da temporada quando a divulgação estiver habilitada. |
 | Partidas | Resultados, equipes e eventos das partidas anteriores. |
 | Troféus | Rankings e líderes da temporada, visíveis somente quando habilitados pelo administrador. |
-| Retrospectiva | Resumo anual do desempenho e conquistas. |
 
 A área de gestão terá o cadastro de jogadores, seleção semanal de participantes, montagem de equipes, registro de partidas, manutenção dos dados e controle de visibilidade dos rankings de troféus simbólicos.
 

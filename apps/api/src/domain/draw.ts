@@ -72,6 +72,6 @@ export function suggestDraw(input: DrawRequest, players: Map<number, Player>): D
     }
   }
   if (!best) throw new DomainError(valid ? 'Não existe outra combinação válida com estas condições.' :
-    'Os bloqueios ou a configuração dos goleiros impedem equipes válidas com rodízio equilibrado.');
+    'Os bloqueios ou a configuração dos goleiros impedem times válidos com rodízio equilibrado.');
   return best;
 }
