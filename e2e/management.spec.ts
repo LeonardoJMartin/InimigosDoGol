@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import type { Match, Player, Side } from '../packages/shared/src/index';
 import { exerciseDraw } from './draw-flow';
+import { exerciseCards, moveTo, tile } from './planned-pitch';
 import { localOrigin, ports } from './origins';
 
 test('gestão completa escalação, finalização, correção e sorteio inteligente', async ({ page }, info) => {
@@ -37,21 +38,61 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await page.getByLabel('Buscar na lista').fill(prefix);
   for (const player of players) await page.getByLabel(player.name + ' · #' + player.id, { exact: true }).check();
   await page.getByLabel('Formato planejado').selectOption(String(format));
-  for (let i = 0; i < players.length; i++) {
-    const player = players[i]!;
-    await page.getByLabel('planejado - ' + player.name + ' · #' + player.id).selectOption(i < format + 1 ? 'A' : 'B');
-  }
   const plannedStarter = players[0]!;
-  const plannedAssignment = page.getByLabel('planejado - ' + plannedStarter.name + ' · #' + plannedStarter.id, { exact: true });
-  const otherAssignment = page.getByLabel('planejado - ' + players[2]!.name + ' · #' + players[2]!.id, { exact: true });
+  const first = tile(page, plannedStarter);
+  const board = page.locator('.planned-board');
+  await expect(board.locator('.lineup-pool button')).toHaveCount(participantCount);
+  await expect(board.locator('img')).toHaveAttribute('src', photo);
+  await board.scrollIntoViewIfNeeded();
+  const colete = board.getByRole('region', { name: 'Time colete', exact: true });
+  if (info.project.name === 'desktop') {
+    await first.press('Enter');
+    await page.getByRole('dialog').getByRole('button', { name: 'Time colete' }).press('Enter');
+    await expect(first).toHaveAttribute('data-zone', 'A');
+    // O primeiro movimento ativa o arraste. Os seguintes percorrem a quadra.
+    await first.dragTo(board.getByRole('region', { name: 'Time sem colete', exact: true }), { steps: 12 });
+    await expect(first).toHaveAttribute('data-zone', 'B');
+    await first.dragTo(board.locator('.lineup-pool'), { steps: 12 });
+    await expect(first).toHaveAttribute('data-zone', 'pool');
+    await first.dragTo(colete, { steps: 12 });
+  } else {
+    const touch = await page.context().newCDPSession(page);
+    const from = (await first.boundingBox())!;
+    const to = (await colete.boundingBox())!;
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x + from.width / 2, y: from.y + from.height / 2 }] });
+    await expect(first).toHaveClass(/is-dragging/);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: to.x + to.width / 2, y: to.y + to.height / 2 }] });
+    await expect(colete).toHaveClass(/drop-active/);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch.detach();
+    await expect(first).toHaveAttribute('data-zone', 'A');
+    await moveTo(page, plannedStarter, 'pool');
+    await first.tap();
+    await page.getByRole('dialog').getByRole('button', { name: 'Time colete' }).tap();
+  }
+  await expect(first).toHaveAttribute('data-zone', 'A');
+  await expect(colete.getByText('1 jogador · sem reservas')).toBeVisible();
+  await expect(board.locator('.lineup-pool button')).toHaveCount(participantCount - 1);
+  await moveTo(page, players[format + 1]!, 'B');
+  for (let i = 1; i < players.length; i++) {
+    if (i === format + 1) continue;
+    await moveTo(page, players[i]!, i < format + 1 ? 'A' : 'B');
+    if (i === 2) await board.screenshot({ path: info.outputPath('escalacao.png') });
+  }
+  await expect(board.locator('.lineup-pool button')).toHaveCount(0);
   await page.getByText('Indicar posições no time', { exact: true }).click();
   const plannedPosition = page.getByRole('group', { name: 'Posições - Time colete', exact: true })
     .getByRole('combobox', { name: plannedStarter.name + ' · #' + plannedStarter.id, exact: true });
   await plannedPosition.selectOption('fixo');
-  await plannedAssignment.selectOption('');
-  await otherAssignment.selectOption('');
-  await plannedAssignment.selectOption('A');
-  await otherAssignment.selectOption('A');
+  await moveTo(page, plannedStarter, 'pool');
+  // Os dois times têm titulares suficientes, mas ainda há um confirmado sem time.
+  await expect(page.getByText('Time completo', { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/Escalação incompleta\. 1 jogador sem time/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirmar escalação' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Salvar preparação', exact: true })).toBeEnabled();
+  await moveTo(page, players[2]!, 'pool');
+  await moveTo(page, plannedStarter, 'A');
+  await moveTo(page, players[2]!, 'A');
   await expect(plannedPosition).toHaveValue('fixo');
   await expect(page.getByText(format + ' jogadores · 1 reserva', { exact: true })).toBeVisible();
   await expect(page.getByText(format + ' jogadores · sem reservas', { exact: true })).toBeVisible();
@@ -274,4 +315,16 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   expect(corrected.result?.participants.find((participant) => participant.player === keeperId)?.role).toBe('keeper');
   expect(corrected.result?.participants.find((participant) => participant.player === assistant.id)?.reference).toBe('B');
   await exerciseDraw(page, info);
+  await page.goto(admin + '/configuracoes');
+  const panel = page.locator('.calibration-panel');
+  await expect(panel.getByText('Sorteio liberado', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('article')).toHaveCount(6);
+  await expect(panel.getByRole('article').filter({ hasText: 'Simulações válidas' }).locator('strong')).toHaveText('100%');
+  await panel.getByText('Erro de previsão e peso dos goleiros', { exact: true }).click();
+  await expect(panel.locator('.calibration-scenarios li')).toHaveCount(5);
+  await panel.screenshot({ path: info.outputPath('calibracao.png') });
+  await panel.getByText(/Histórico de partidas e simulações/).click();
+  await expect(panel.locator('.calibration-history li').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await test.step('Verificar goleiros, foco dos cards e persistência da escalação incompleta', () => exerciseCards(page, info));
 });

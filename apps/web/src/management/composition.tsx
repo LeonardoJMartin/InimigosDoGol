@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button';
 import { defaultTeamNames } from '../lib/team-names';
 import { lineupSummary } from '../lib/lineup-summary';
 import { keeperModeLabels } from '../lib/keeper-modes';
+import { PlannedPitch } from './planned-pitch';
 
 export const sides: Side[] = ['A', 'B'];
 export const freshTeam = (): Team => ({ players: [], mode: 'rotation', keeper: null });
@@ -101,20 +102,21 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
     <label>Formato {prefix}<select value={composition.format} onChange={(e) => onChange({ ...composition, format: Number(e.target.value) as 4 | 5 })}>
       <option value={5}>5 × 5</option><option value={4}>4 × 4</option>
     </select></label>
-    {!effective && selected.some((id) => !composition.A.players.includes(id) && !composition.B.players.includes(id)) &&
-      <p className="muted">Escalação incompleta. Há participantes sem time.</p>}
     {!effective && (Math.abs(composition.A.players.length - composition.B.players.length) > 1 ||
       sides.some((side) => composition[side].players.length > composition.format + 2)) &&
       <p className="muted">Distribua o rodízio com até dois reservas por time e diferença máxima de um jogador.</p>}
+    {!effective ? <PlannedPitch composition={composition} selected={selected} players={players}
+      teamNames={teamNames} conflicts={conflicts} assign={assignments} /> : <>
     <DndContext onDragEnd={drop}><div className="management-pitch"><PitchSide side="A" composition={composition} players={players} teamNames={teamNames} /><PitchSide side="B" composition={composition} players={players} teamNames={teamNames} /></div></DndContext>
     <div className="lineup-assignments">{selected.map((id) => {
       const assigned = sides.filter((side) => composition[side].players.includes(id));
       return <label key={id} className="assignment">{playerName(players.find((p) => p.id === id), id)}
         <select aria-label={prefix + ' - ' + playerName(players.find((p) => p.id === id), id)} value={assigned.join('')} onChange={(e) => assignments(id, [...e.target.value] as Side[])}>
-          <option value="">{effective ? 'Ausente / não jogou' : 'Sem time'}</option>{sides.map((side) => <option key={side} value={side} disabled={conflicts(id, side)}>{teamNames[side]}</option>)}{effective && !hired.has(id) && <option value="AB">Jogou nos dois</option>}
+          <option value="">Ausente / não jogou</option>{sides.map((side) => <option key={side} value={side} disabled={conflicts(id, side)}>{teamNames[side]}</option>)}{!hired.has(id) && <option value="AB">Jogou nos dois</option>}
         </select>
       </label>;
     })}</div>
+    </>}
     <details className="info-panel"><summary>Indicar posições no time</summary>
       {sides.map((side) => <fieldset key={side} className="team-settings"><legend>Posições - {teamNames[side]}</legend>
         {composition[side].players.filter((id) => id !== composition[side].keeper).map((id) =>
@@ -153,13 +155,17 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
 }
 
 const score = (value: number | null | undefined) => value == null ? 'Indisponível' : value.toFixed(1);
-export function StrengthPanel({ preview, teamNames = defaultTeamNames }: { preview: Preview | null; teamNames?: TeamNames }) {
+export function StrengthPanel({ preview, teamNames = defaultTeamNames, withoutTeam = 0 }: {
+  preview: Preview | null; teamNames?: TeamNames; withoutTeam?: number;
+}) {
   const strength = preview?.strength;
   const weights = preview?.model.weights ?? { line: .75, goalkeeper: .25 };
   const references = preview?.model.keeperReferences ?? { hired: 70, fixed: 50, rotation: 40 };
   return <section className="strength-panel" aria-live="polite">
+    {withoutTeam > 0 && <p className="text-sm font-semibold">Escalação incompleta. {withoutTeam} {withoutTeam === 1 ? 'jogador sem time' : 'jogadores sem time'}.
+      {' '}Distribua todos para confirmar ou salve a preparação.</p>}
     <div className="row strength-row">{sides.map((side) => <div key={side}><small>Força - {teamNames[side]}</small><strong>{score(strength?.[side].total)}</strong>
-      <span>{strength?.[side].complete ? 'Escalação completa' : 'Escalação incompleta'}</span></div>)}
+      <span>{strength?.[side].complete ? (withoutTeam ? 'Time completo' : 'Escalação completa') : 'Escalação incompleta'}</span></div>)}
     <div><small>Diferença</small><strong>{score(strength?.difference)}</strong></div></div>
     <details className="info-panel"><summary>Como os times são calculados?</summary>
       <p>{weights.line * 100}% × média dos ratings de todos os jogadores de linha, incluindo rodízio + {weights.goalkeeper * 100}% × força do goleiro. No revezamento, todos entram na média de linha.</p>

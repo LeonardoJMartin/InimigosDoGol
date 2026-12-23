@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { CalibrationStatus, Composition, Match, MatchInput, MatchStatus, Player, Preview } from '@idg/shared';
+import type { Composition, Match, MatchInput, MatchStatus, Player, Preview } from '@idg/shared';
+import { CalibrationPanel } from './calibration';
 import { api, message } from './api';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -131,6 +132,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const final = form.status === 'finalized';
   const dateChanged = !!saved && saved.date !== form.date;
   const rescheduling = dateChanged && !final;
+  const withoutTeam = form.selected.filter((player) => !sides.some((side) => form.planned[side].players.includes(player))).length;
   const unassigned = form.result && unassignedResultEntries(form.result);
   const pendingEntries = !!unassigned && (unassigned.counts.length > 0 || unassigned.keepers.length > 0);
   const visible = matches.filter((match) => !year || String(match.season) === year).slice().reverse();
@@ -168,7 +170,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
         <h3>Escalação planejada</h3>
         <CompositionEditor key={editSession + ':' + form.requestKey + ':' + form.plannedEditVersion} prefix="planejado" composition={form.planned} players={editingRoster(players, final ? saved?.planned : undefined)}
           selected={form.selected} onChange={(planned) => setForm({ ...form, planned })} />
-        <StrengthPanel preview={preview} /><RatingInfo model={preview?.model ?? null} />
+        <StrengthPanel preview={preview} withoutTeam={withoutTeam} /><RatingInfo model={preview?.model ?? null} />
         {!final && <DrawPanel key={form.requestKey ?? id} form={form} id={id} players={players} preview={preview}
           onSuggestion={(planned, requested, drawHistory) => setForm((current) => current === requested
             ? { ...current, planned, drawHistory, plannedEditVersion: (current.plannedEditVersion ?? 0) + 1 } : current)} />}
@@ -182,7 +184,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
         </details>}
         {!final && <div className="row">
           <Button disabled={pending} variant="outline" onClick={() => void save('draft')}>Salvar preparação</Button>
-          <Button disabled={pending} onClick={() => void save('confirmed')}>Confirmar escalação</Button>
+          <Button disabled={pending || withoutTeam > 0} onClick={() => void save('confirmed')}>Confirmar escalação</Button>
         </div>}
         <hr />
         <h3>Registro de resultado</h3>
@@ -211,21 +213,13 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
 
 export function SeasonsPage() {
   const [seasons, setSeasons] = useState<number[]>([]);
-  const [calibration, setCalibration] = useState<CalibrationStatus | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    void Promise.all([api<number[]>('admin/seasons'), api<CalibrationStatus>('admin/calibration')])
-      .then(([years, status]) => { setSeasons(years); setCalibration(status); }).catch((failure: unknown) => setError(message(failure)));
+    void api<number[]>('admin/seasons').then(setSeasons).catch((failure: unknown) => setError(message(failure)));
   }, []);
-  return <><h1 className="page-title">Configurações</h1><Card className="management-card"><h2>Temporadas anuais</h2>
+  return <><h1 className="page-title">Configurações</h1><CalibrationPanel /><Card className="management-card"><h2>Temporadas anuais</h2>
     <p>As temporadas são criadas automaticamente pela data local de cada partida. O rating continua entre temporadas.</p>
     {seasons.map((year) => <p key={year}>{year} · 01/01 a 31/12</p>)}
     {error && <p role="alert">{error}</p>}
-  </Card>{calibration && <Card className="management-card"><h2>Calibração da escalação</h2>
-    <p>{calibration.validMatches} de {calibration.requiredMatches} partidas válidas · Modelo {calibration.modelVersion}</p>
-    <p>{calibration.drawAvailable ? 'Sorteio liberado' : 'Sorteio indisponível'} · {calibration.approved ? 'Modelo aprovado' : 'Aguardando aprovação do modelo'}</p>
-    <p>A expectativa do time A é comparada ao resultado observado (100 vitória, 50 empate, 0 derrota). A diferença indica a força A menos a força B.</p>
-    {calibration.sample.map((entry) => <p key={entry.id}>{entry.date} · #{entry.id} · {entry.format} × {entry.format} · diferença {entry.difference.toFixed(1)}
-      {' · expectativa '}{entry.predictedA.toFixed(1)} · resultado {entry.actualA} · saldo {entry.margin}</p>)}
-  </Card>}</>;
+  </Card></>;
 }

@@ -178,13 +178,45 @@ export interface DrawRequest {
   seen?: number[];
 }
 export interface DrawSuggestion { composition: Composition; strength: MatchStrength; key: number; previousKey?: number }
+export type CalibrationGrade = 'insufficient' | 'pass' | 'watch' | 'fail';
+export type CalibrationKey = 'favorites' | 'balanced' | 'blowouts' | 'stability' | 'improvement' | 'simulation';
+export interface CalibrationMetric {
+  value: number | null;
+  count: number;
+  minimum: number;
+  grade: CalibrationGrade;
+  target: number;
+  limit: number;
+  lowerIsBetter: boolean;
+}
+export interface CalibrationEntry {
+  id: number;
+  date: string;
+  format: Format;
+  difference: number;
+  predictedA: number;
+  actualA: number;
+  margin: number;
+  score: Record<Side, number>;
+  favoritism: 'balanced' | 'slight' | 'moderate' | 'strong';
+  simulation: { difference: number; minimum: number } | { error: string } | { skipped: string };
+}
 export interface CalibrationStatus {
   validMatches: number;
   requiredMatches: number;
   modelVersion: string;
   approved: boolean;
   drawAvailable: boolean;
-  sample: { id: number; date: string; format: Format; difference: number; predictedA: number; actualA: number; margin: number }[];
+  sample: CalibrationEntry[];
+  metrics: Record<CalibrationKey, CalibrationMetric>;
+  recommendation: 'collect' | 'review' | 'recalibrate' | 'ready';
+  nextReview: number;
+  modelError: number | null;
+  neutralError: number | null;
+  keeperScenarios: { weight: number; error: number | null }[];
+  keeperWeight: number;
+  drawTolerance: number;
+  provisionalGames: number;
 }
 
 export type PublicPlayer = Pick<Player, 'id' | 'name' | 'nickname' | 'photo' | 'positions' | 'active' | 'rating' | 'provisional'>;

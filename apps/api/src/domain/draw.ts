@@ -67,6 +67,10 @@ function positionDifference(composition: Composition, players: Map<number, Playe
 }
 
 export function suggestDraw(input: DrawRequest, players: Map<number, Player>, recent: Result[] = []): DrawSuggestion {
+  return searchDraw(input, players, recent).suggestion;
+}
+
+export function searchDraw(input: DrawRequest, players: Map<number, Player>, recent: Result[]) {
   const { selected, locks, composition, automaticKeepers, previous } = input;
   const { format } = composition;
   if (selected.length < format * 2 || selected.length > (format + 2) * 2) {
@@ -139,5 +143,5 @@ export function suggestDraw(input: DrawRequest, players: Map<number, Player>, re
   if (!best) throw new DomainError(valid ? 'Não existe outra combinação válida com estas condições. Use Gerar escalação para recomeçar.' :
     'Os bloqueios ou a configuração dos goleiros impedem times válidos com rodízio equilibrado. Cada goleiro de aluguel precisa ser o titular de um time.');
   const lineup = { format, A: rotateReserves(best.composition.A, format, reserves), B: rotateReserves(best.composition.B, format, reserves) };
-  return { composition: lineup, strength: strength(lineup, players), key: best.key, previousKey };
+  return { minimum, suggestion: { composition: lineup, strength: strength(lineup, players), key: best.key, previousKey } };
 }

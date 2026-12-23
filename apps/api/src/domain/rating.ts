@@ -66,12 +66,16 @@ function keeperPerformance(result: Result, player: Participation, teams: MatchSt
   return { minutes, expected, score };
 }
 
+export function expectedResult(difference: number, scale: number) {
+  return clamp(50 + difference * 50 / scale);
+}
+
 export function evaluate(result: Result, player: Participation, teams: MatchStrength, previous: Player, recent: number[],
   average = model.keeperCalibration.initialGoals, priorMinutes = 0) {
   const side = player.reference;
   const margin = result.score[side] - result.score[opposite(side)];
   const actual = margin > 0 ? 100 : margin < 0 ? 0 : 50;
-  const expected = clamp(50 + ((teams[side].total ?? 50) - (teams[opposite(side)].total ?? 50)) * 50 / model.expectationScale);
+  const expected = expectedResult((teams[side].total ?? 50) - (teams[opposite(side)].total ?? 50), model.expectationScale);
   const outcome = clamp(50 + (actual - expected) / 2);
   const collective = clamp(50 + 50 * margin / model.marginScale);
   const goals = result.counts ? result.counts.filter((row) => row.player === player.player).reduce((sum, row) => sum + row.goals, 0) : result.goals.filter((goal) => !goal.own && goal.author === player.player).length;

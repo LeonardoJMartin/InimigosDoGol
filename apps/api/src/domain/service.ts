@@ -5,6 +5,7 @@ import { matches, matchPlayers, players, ratingHistory, seasons, settings } from
 import { evaluate, expectedGoals, model, strength } from './rating.js';
 import { DomainError, MatchConflict, countedScore, hiredIds, validateCounts, validateComposition, validateHiredKeepers, validateMatch } from './validation.js';
 import { suggestDraw } from './draw.js';
+import { calibrationReport } from './calibration.js';
 
 type Database = ReturnType<typeof openDatabase>['db'];
 type PlayerRow = typeof players.$inferSelect;
@@ -55,23 +56,24 @@ export class Management {
     });
   }
 
-  calibration(): CalibrationStatus {
+  private calibrationMatches() {
     const date = this.today();
-    const finalized = this.ordered().filter((match) => match.status === 'finalized' && match.result && match.date <= date);
+    return this.ordered().filter((match) => match.status === 'finalized' && match.result && match.date <= date);
+  }
+
+  drawStatus(validMatches = this.calibrationMatches().length) {
     const approved = this.approvedCalibrationVersion === model.version;
-    const sample = finalized.map((match) => {
-      const margin = match.result!.score.A - match.result!.score.B;
-      const signed = (match.effectiveStrength?.A.total ?? 50) - (match.effectiveStrength?.B.total ?? 50);
-      return { id: match.id, date: match.date, format: match.result!.composition.format,
-        difference: signed, predictedA: Math.max(0, Math.min(100, 50 + signed * 50 / (match.model ?? model).expectationScale)),
-        actualA: margin > 0 ? 100 : margin < 0 ? 0 : 50, margin };
-    });
-    return { validMatches: finalized.length, requiredMatches: model.calibrationGames, modelVersion: model.version,
-      approved, drawAvailable: approved && finalized.length >= model.calibrationGames, sample };
+    return { validMatches, requiredMatches: model.calibrationGames, modelVersion: model.version,
+      approved, drawAvailable: approved && validMatches >= model.calibrationGames };
+  }
+
+  calibration(): CalibrationStatus {
+    const finalized = this.calibrationMatches().map((row) => ({ ...this.detail(row), result: row.result! }));
+    return { ...this.drawStatus(finalized.length), ...calibrationReport(finalized, this.players()) };
   }
 
   draw(input: DrawRequest) {
-    if (!this.calibration().drawAvailable) throw new DomainError('Sorteio inteligente indisponível até dez partidas válidas e aprovação da calibração.');
+    if (!this.drawStatus().drawAvailable) throw new DomainError('Sorteio inteligente indisponível até dez partidas válidas e aprovação da calibração.');
     const { state, count, opening, recentResults } = this.replay({ date: input.date, id: input.id ?? Number.MAX_SAFE_INTEGER });
     if (count < model.calibrationGames) throw new DomainError('São necessárias dez partidas válidas anteriores à data da escalação.');
     return suggestDraw(input, withOpeningRatings(state, opening, () => 'line'), recentResults);
@@ -237,7 +239,7 @@ export class Management {
       const balanced = Math.abs(composition.A.players.length - composition.B.players.length) <= 1;
       for (const side of ['A', 'B'] as const) measured[side].complete &&= balanced && composition[side].players.length <= composition.format + 2;
     }
-    const calibration = this.calibration();
+    const calibration = this.drawStatus();
     const validMatches = Math.min(count, calibration.validMatches);
     return { strength: measured, model, validMatches,
       drawAvailable: validMatches >= model.calibrationGames && calibration.drawAvailable, players: [...seeded.values()] };

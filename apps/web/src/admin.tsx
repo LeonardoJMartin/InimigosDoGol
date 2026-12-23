@@ -18,7 +18,7 @@ const items: NavigationItem[] = [
   { label: 'Escalação', path: '/escalacao', icon: ClipboardList, description: 'Seleção semanal e montagem manual.' },
   { label: 'Partidas', path: '/partidas', icon: CalendarDays, description: 'Registro e correções de resultados.' },
   { label: 'Troféus', path: '/trofeus', icon: Trophy, description: 'Classificações simbólicas da temporada.' },
-  { label: 'Configurações', path: '/configuracoes', icon: Settings, description: 'Temporadas e visibilidade dos troféus.' },
+  { label: 'Configurações', path: '/configuracoes', icon: Settings, description: 'Calibração do rating, temporadas, troféus e backup.' },
 ];
 
 function AdminApp({ userName }: { userName: string }) {

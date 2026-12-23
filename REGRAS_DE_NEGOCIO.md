@@ -82,6 +82,7 @@ O administrador selecionará no cadastro os nomes confirmados pelo WhatsApp. Ser
 - Com nove, onze ou treze participantes, uma das equipes terá um jogador a mais no rodízio em uma distribuição equilibrada. Com doze participantes no 5 × 5, cada equipe terá um reserva. Com quatorze, cada equipe terá dois reservas.
 - Os jogadores selecionados devem ser identificados sem duplicidade e atribuídos a uma única equipe na composição planejada. Quando os participantes forem insuficientes, o administrador poderá alterar o formato, complementar a lista, remarcar ou cancelar a partida.
 - A escalação deverá ser apresentada visualmente na quadra, com nomes, posições quando informadas, jogadores em rodízio e ratings das equipes.
+- Na escalação planejada, cada participante selecionado aparece em um card. O administrador pode arrastar o card entre a área **Sem time** e os dois times ou abrir as opções por clique, toque ou teclado. Devolver alguém à área **Sem time** mantém sua presença na lista de confirmados.
 - Trocas de equipe ocorridas durante a partida poderão ser registradas posteriormente na composição efetiva.
 - Será possível montar equipes manualmente desde a primeira partida da temporada.
 
@@ -94,6 +95,29 @@ As primeiras partidas deverão ser registradas normalmente para que seus resulta
 Jogadores novos receberão um rating provisório durante as primeiras cinco partidas disputadas, deixando essa condição após a finalização da quinta participação. O sistema deverá atualizar a avaliação a cada partida válida. O rating individual geral começará em 50 na coleta inicial. Após a coleta inicial, novos jogadores receberão a média dos ratings gerais dos atletas ativos com avaliação consolidada na função em que irão atuar (linha ou gol), utilizando 50 quando ainda não houver referência suficiente. A força específica do goleiro terá as referências da seção 6. Jogadores que retornarem ao grupo manterão seu histórico e rating anteriores.
 
 Se uma correção reduzir a contagem para menos de dez partidas válidas, as novas sugestões automáticas ficarão indisponíveis até que a condição seja restabelecida. A montagem e edição manual continuarão disponíveis.
+
+#### Indicadores de calibração
+
+Em **Gestão → Configurações**, o painel considera todas as partidas válidas até a data corrente, inclusive de temporadas anteriores. Usa as equipes efetivas e as forças anteriores a cada jogo. A classificação considera os valores sem arredondamento.
+
+| Indicador | Meta | Reprovação |
+|---|---:|---:|
+| Aproveitamento dos favoritos, com vitória valendo 100%, empate 50% e derrota 0% | ≥ 60% | < 50% |
+| Saldo absoluto de até 2 gols entre os jogos previstos como equilibrados | ≥ 70% | < 50% |
+| Saldo absoluto de 5 gols ou mais entre os jogos previstos como equilibrados | ≤ 15% | > 30% |
+| Média da variação absoluta de rating por atuação a partir da sexta participação individual | ≤ 5 pontos | > 8 pontos |
+| Redução do erro quadrático médio frente à expectativa constante de 50 | ≥ 5% | < 0% |
+| Simulações que respeitam todas as regras verificadas | 100% | < 100% |
+
+Até 3 pontos de diferença de força, a partida é considerada equilibrada. Acima disso, o time mais forte é favorito. O favoritismo é leve até 5 pontos, moderado acima de 5 até 10 e forte acima de 10. O erro de previsão compara a expectativa do time A ao resultado na escala 0, 50 e 100. Quando há somente empates, o erro neutro é zero e não há comparação percentual. Os cenários de peso dos goleiros de 15% a 35% variam somente a força coletiva, mantendo as avaliações individuais pré-jogo.
+
+Cada indicador estatístico exige cinco observações na respectiva amostra. Resultados entre a meta e a reprovação indicam atenção. A verificação técnica vale desde a primeira simulação. Como os bloqueios da edição são temporários, cada simulação fixa um jogador de linha no time A, mantém os goleiros e verifica a lista efetiva, o formato, o rodízio e a tolerância de 0,25 ponto sobre a menor diferença possível nessas condições.
+
+Se a partida efetiva tiver o mesmo goleiro fixo nos dois times, a composição não pode ser reproduzida no sorteio. O painel sinaliza o motivo e exclui a partida apenas do indicador de simulações. Sem nenhuma simulação aplicável, esse indicador fica com amostra insuficiente.
+
+Após dez jogos, uma reprovação indica revisão. Para recomendar a aprovação, o painel exige amostras suficientes, redução do erro de pelo menos 5%, 100% das simulações aplicáveis válidas e nenhum indicador reprovado. Indicadores em atenção nos demais critérios geram uma recomendação favorável com ressalvas. Nos demais casos o painel recomenda observação.
+
+As revisões sugeridas ocorrem com 10, 15, 20, 30, 50 jogos e a cada 25 jogos seguintes. A recomendação é consultiva. A [aprovação administrativa da versão](./deploy/README.md#7-aprovação-da-calibração) permanece independente, sem liberação ou revogação automática pelo painel.
 
 ### 5.3. Sorteio inteligente
 

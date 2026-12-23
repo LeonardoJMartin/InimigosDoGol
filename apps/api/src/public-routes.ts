@@ -41,7 +41,7 @@ export function seasonData(management: Management, requested?: string, admin = f
   const finalized = matches.filter((match) => match.status === 'finalized' && match.result);
   const data = statistics(management.players(), finalized, season);
   const trophiesPublic = management.trophiesPublic();
-  const calibration = management.calibration();
+  const calibration = management.drawStatus();
   return { seasons, currentSeason: currentYear, season, model, validMatches: calibration.validMatches, drawAvailable: calibration.drawAvailable, players: data.players,
     pairs: data.pairs, trophiesPublic, ...((admin || trophiesPublic) && season !== 'all' ? { trophies: trophies(data) } : {}),
     matches: visible.filter(inPeriod).map(publication).filter((match): match is PublicMatch => match !== null) };
