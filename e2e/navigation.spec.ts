@@ -5,7 +5,7 @@ const adminUrl = 'http://127.0.0.1:4174';
 
 test('navegação pública, rota direta e troféus ocultos', async ({ page }) => {
   await page.goto(publicUrl);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('A nossa temporada');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('O futebol é amador. A resenha é profissional.');
   await expect(page).toHaveTitle('Inimigos do Gol');
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Ir para o conteúdo' })).toBeFocused();
@@ -44,7 +44,7 @@ test('abre as seções públicas no topo pelo menu e pelos atalhos da página in
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await navigation.getByRole('link', { name: 'Início', exact: true }).click();
     await expect(page).toHaveURL(publicUrl + '/');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('A nossa temporada');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('O futebol é amador. A resenha é profissional.');
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   }
 });
@@ -105,7 +105,7 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
 
 test('os dois pontos de entrada funcionam no servidor de desenvolvimento', async ({ page }) => {
   await page.goto('http://127.0.0.1:4183');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('A nossa temporada');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('O futebol é amador. A resenha é profissional.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.goto('http://127.0.0.1:4184');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Acesso à gestão');

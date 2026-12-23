@@ -12,7 +12,7 @@ export function Home({ items, admin = false, children }: { items: NavigationItem
       <section className="hero">
         <div className="hero-copy">
           <div className="hero-label">{admin ? <LockKeyhole size={15} /> : <CalendarDays size={15} />} Temporada {currentSeason()}</div>
-          <h1>{admin ? 'Gestão do futebol' : <>A nossa temporada<br />começa aqui.</>}</h1>
+          <h1>{admin ? 'Gestão do futebol' : 'O futebol é amador. A resenha é profissional.'}</h1>
           <p>{admin ? 'Cadastro, organização dos times e registro das partidas em um só lugar.' : 'Acompanhe as escalações, partidas e o desempenho dos jogadores do Inimigos do Gol.'}</p>
           {!admin && <Button asChild className="hero-button"><Link to="/partidas">Ver partidas <ArrowRight size={18} /></Link></Button>}
         </div>

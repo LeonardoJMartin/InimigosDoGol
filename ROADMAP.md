@@ -13,7 +13,7 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 | 0 | Regras de negócio, arquitetura e roadmap revisados | Concluída |
 | 1 | Fundação técnica e identidade visual | Concluída e validada por QA e CI |
 | 2 | Gestão de jogadores, partidas e motor inicial de rating | Concluída e validada por QA e CI |
-| 3 | Primeira versão do site público e publicação | API implantada internamente na VPS, publicação externa pendente |
+| 3 | Primeira versão do site público e publicação | Concluída; publicada em HTTPS e login administrativo confirmado |
 | 4 | Rankings completos, troféus e retrospectiva | Concluída e aprovada por QA, CI e validação interna na VPS |
 | 5 | Calibração e liberação da escalação inteligente | Implementação validada por QA, CI e VPS interna; coleta real, calibração e liberação pendentes |
 | 6 | Melhorias e fechamento da temporada | Planejada |
@@ -106,10 +106,10 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 - [x] Aplicar os controles de acesso da API e testar a separação entre os dois domínios.
 - [x] Validar a usabilidade do registro pós-partida e das consultas em celulares.
 - [x] Configurar o build Linux x86-64, o runtime dedicado e o serviço systemd, preservando o sistema existente na VPS.
-- [ ] Configurar o Caddy, os dois domínios e HTTPS, após o registro do domínio pelo responsável.
+- [x] Configurar o Caddy, os dois domínios e HTTPS, após o registro do domínio pelo responsável.
 - [x] Configurar armazenamento persistente e backups locais, disponibilizar a cópia externa manual e validar a restauração em ambiente separado.
 - [x] Medir memória e espaço em disco durante os fluxos principais antes de liberar a aplicação.
-- [ ] Publicar a primeira versão operacional.
+- [x] Publicar a primeira versão operacional.
 
 **Marco de lançamento inicial** — o sistema deverá estar disponível, idealmente até a primeira rodada de 2027, com a gestão capaz de registrar os dados e atualizar o rating individual e as forças das equipes manuais. O sorteio automático será liberado posteriormente. Caso uma partida ocorra antes da publicação, seu lançamento retroativo permitirá incluí-la na temporada e na coleta.
 
@@ -142,6 +142,14 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 **Pendências para aprovação final da Etapa 3** — o responsável registrará o domínio futuramente. Nessa ocasião, será feita a configuração do Caddy, DNS e HTTPS, o provisionamento da conta administrativa operacional e a verificação dos dois endereços públicos. A aplicação, os backups e a restauração foram aprovados no ambiente interno. A etapa permanece aberta até a publicação externa.
 
 **Atualização operacional em 22 de dezembro de 2026 (horário de Brasília)** - o domínio `inimigosdogol.com.br` foi confirmado como registrado, com vencimento em 22/12/2027. Com autorização do responsável, o modo DNS avançado e os registros A de `inimigosdogol.com.br` e `gestao.inimigosdogol.com.br`, ambos para `163.176.244.14`, foram salvos e conferidos no painel do Registro.br às 20h57. A propagação externa ainda não foi validada. Diagnóstico SSH executado pelo responsável confirmou a versão `54af220` ativa, API saudável, backup agendado e serviços MyFinances ativos; portas 80/443 sem processos em escuta e Caddy inativo. O acesso SSH direto do ambiente de desenvolvimento foi bloqueado. A preparação do Caddy e da conta administrativa foi encaminhada ao responsável; Caddy, ingresso 80/443, HTTPS e testes públicos continuam pendentes de confirmação.
+
+**Avanço operacional em 22 de dezembro de 2026 (horário de Brasília)** - a versão `d85ddd9`, incluindo placar ao vivo e senha administrativa mínima de oito caracteres, foi aprovada pelo [GitHub Actions nº 51204659044](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/51204659044), transferida com verificação SHA-256 e ativada na VPS após backup e validação da migração em cópia isolada. A API respondeu com sucesso, a conta administrativa foi criada, o Caddy foi instalado e validado, e MyFinances permaneceu operacional. Com autorização do responsável, o firewall local recebeu apenas as duas regras TCP IPv4 de ingresso 80 e 443, persistidas por uma unidade própria. O painel Oracle confirmou que ambas as portas já estavam autorizadas pela lista de segurança existente; nenhuma regra Oracle foi alterada. As consultas DNS públicas do Google ainda não retornavam os registros A às 21h23; a ativação HTTPS e a validação externa continuam pendentes.
+
+**Avanço às 23h10 de 22/12/2026 (Brasília)** - os dois registros A públicos foram confirmados pelo resolvedor Google DNS para `163.176.244.14`. A saída da ativação confirma Caddy habilitado, HTTPS válido em ambos os domínios na VPS, segregação de rotas e MyFinances preservado. O teste externo inicial no Windows retornou falha de resolução DNS, e a confirmação externa independente permanece pendente; foi preparado `Verificar publicacao.cmd` para atualizar o cache local e testar HTTPS com e sem resolução explícita, sem desabilitar a validação de certificados.
+
+**Publicação externa confirmada em 22/12/2026, às 23h20 (Brasília)** - os dois nomes resolveram para `163.176.244.14` pelo resolvedor padrão do Windows. Os quatro testes externos HTTPS (resolução DNS normal e explícita para ambos os domínios) retornaram `{"status":"ok"}` e código de saída 0, com validação dos certificados. A página pública abriu no Chrome e carregou os dados reais da API (temporada 2027, nenhuma partida finalizada). A publicação operacional está concluída; resta conferir visualmente o painel de gestão no navegador e o login com a conta do responsável. O Chrome ainda retornava NXDOMAIN para a gestão, embora sua API esteja acessível externamente. Não foi necessário alterar DNS ou reiniciar serviços.
+
+**Confirmação final da publicação (22/12/2026, horário de Brasília)** - o responsável confirmou que o painel `https://gestao.inimigosdogol.com.br` também passou a abrir após a atualização do cache DNS do Chrome. Os dois sites estão acessíveis externamente em HTTPS, e a Etapa 3 de publicação operacional está concluída. A autenticação da conta administrativa foi validada na suíte de testes, a conta operacional foi provisionada e o responsável confirmou o sucesso do login no ambiente de produção.
 
 ## Etapa 4 — Estatísticas completas, troféus e retrospectiva
 
