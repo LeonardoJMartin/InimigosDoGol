@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CalendarDays, ClipboardList, House, Settings, Trophy, Users } from 'lucide-react';
+import { Activity, CalendarDays, ClipboardList, House, Settings, Trophy, Users } from 'lucide-react';
 import { Space } from './components/space';
 import type { NavigationItem } from './components/shell';
 import { Session } from './management/session';
@@ -10,6 +10,7 @@ import { BackupPanel, BackupProvider, BackupReminder } from './management/backup
 import { TrophyVisibility } from './management/trophy-visibility';
 import { TrophiesPage } from './public/awards';
 import './styles.css';
+import { LivePage, useLiveMatches } from './components/goal-counter';
 
 const items: NavigationItem[] = [
   { label: 'Início', path: '/', icon: House, description: 'Painel de gestão.' },
@@ -20,8 +21,14 @@ const items: NavigationItem[] = [
   { label: 'Configurações', path: '/configuracoes', icon: Settings, description: 'Temporadas e visibilidade dos troféus.' },
 ];
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Session><BackupProvider><Space items={items} admin notice={<BackupReminder />} pages={{
+function AdminApp() {
+  const live = useLiveMatches(true);
+  const navigation = [...items];
+  if (live.matches.length) navigation.splice(3, 0, { label: 'Placar ao vivo', path: '/ao-vivo', icon: Activity, description: 'Registrar gols e assistências durante a partida.' });
+  return <Space items={navigation} admin notice={<BackupReminder />} pages={{
   '/jogadores': <PlayersPage />, '/escalacao': <MatchesPage key="lineup" lineup />, '/partidas': <MatchesPage key="matches" />,
-  '/trofeus': <TrophiesPage admin />,
+  '/trofeus': <TrophiesPage admin />, '/ao-vivo': <LivePage admin live={live} />,
   '/configuracoes': <div className="form-stack"><SeasonsPage /><TrophyVisibility /><BackupPanel /></div>,
-}} /></BackupProvider></Session></StrictMode>);
+}} />;
+}
+createRoot(document.getElementById('root')!).render(<StrictMode><Session><BackupProvider><AdminApp /></BackupProvider></Session></StrictMode>);

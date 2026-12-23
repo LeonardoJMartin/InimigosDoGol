@@ -1,9 +1,9 @@
 import { asc, eq } from 'drizzle-orm';
-import type { CalibrationStatus, Composition, DrawRequest, Match, MatchInput, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
+import type { CalibrationStatus, Composition, DrawRequest, Match, MatchInput, LiveMatch, CountField, Side, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
 import { matches, matchPlayers, players, ratingHistory, seasons, settings } from '../db/schema.js';
 import { evaluate, model, strength } from './rating.js';
-import { DomainError, validateComposition, validateMatch } from './validation.js';
+import { DomainError, countedScore, validateCounts, validateComposition, validateMatch } from './validation.js';
 import { suggestDraw } from './draw.js';
 
 type Database = ReturnType<typeof openDatabase>['db'];
@@ -94,6 +94,31 @@ export class Management {
     const row = this.db.select().from(matches).where(eq(matches.id, id)).get();
     if (!row) throw new DomainError('Partida não encontrada.');
     return this.detail(row);
+  }
+
+  liveMatches(): LiveMatch[] {
+    const roster = this.players();
+    return this.ordered().filter((row) => row.status === 'confirmed').map((row) => ({
+      id: row.id, date: row.date, composition: row.planned, counts: row.liveCounts,
+      players: roster.filter((p) => row.planned.A.players.includes(p.id) || row.planned.B.players.includes(p.id))
+        .map(({ id, name, nickname }) => ({ id, name, nickname })),
+    }));
+  }
+  changeLiveCount(id: number, change: { side: Side; player: number; field: CountField; delta: 1 | -1 }) {
+    return this.db.transaction(() => {
+      const match = this.match(id);
+      if (match.status !== 'confirmed') throw new DomainError('O contador está disponível apenas para escalações confirmadas.');
+      const counts = structuredClone(match.liveCounts ?? []);
+      let row = counts.find((row) => row.side === change.side && row.player === change.player);
+      if (!row) {
+        row = { side: change.side, player: change.player, goals: 0, assists: 0, ownGoals: 0 };
+        counts.push(row);
+      }
+      row[change.field] += change.delta;
+      validateCounts(counts, match.planned, { A: countedScore(counts, 'A'), B: countedScore(counts, 'B') });
+      this.db.update(matches).set({ liveCounts: counts.filter((row) => row.goals || row.assists || row.ownGoals) }).where(eq(matches.id, id)).run();
+      return this.liveMatches().find((match) => match.id === id)!;
+    });
   }
 
   private replay(before?: { date: string; id: number }, persist = false) {
@@ -189,7 +214,9 @@ export class Management {
       const normalized = validateMatch(input, new Map(this.players().map((player) => [player.id, player])), previous);
       const season = Number(normalized.date.slice(0, 4));
       this.db.insert(seasons).values({ year: season }).onConflictDoNothing().run();
-      const values = { ...normalized, requestKey: previous?.requestKey ?? normalized.requestKey, season };
+      const liveCounts = ['confirmed', 'draft'].includes(normalized.status) ? previous?.liveCounts ?? [] : [];
+      if (normalized.status === 'confirmed' && liveCounts.length) validateCounts(liveCounts, normalized.planned, { A: countedScore(liveCounts, 'A'), B: countedScore(liveCounts, 'B') });
+      const values = { ...normalized, liveCounts, requestKey: previous?.requestKey ?? normalized.requestKey, season };
       const saved = id === undefined ? this.db.insert(matches).values(values).returning().get() :
         this.db.update(matches).set(values).where(eq(matches.id, id)).returning().get()!;
       this.db.delete(matchPlayers).where(eq(matchPlayers.matchId, saved.id)).run();

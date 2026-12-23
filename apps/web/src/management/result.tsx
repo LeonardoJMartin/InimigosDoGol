@@ -1,8 +1,9 @@
-import type { Composition, Goal, KeeperAppearance, Participation, Player, Result, Side } from '@idg/shared';
+import type { Composition, PlayerCount, KeeperAppearance, Participation, Player, Result, Side } from '@idg/shared';
 import { Button } from '../components/ui/button';
 import { CompositionEditor, sides } from './composition';
 import { playerName } from './players';
 import { defaultTeamNames, teamNamesFor } from '../lib/team-names';
+import { adjustCount, countScore, countsFit, fromGoals, GoalCounter } from '../components/goal-counter';
 
 function membership(composition: Composition, old: Participation[]): Participation[] {
   return [...new Set([...composition.A.players, ...composition.B.players])].map((player) => {
@@ -13,20 +14,20 @@ function membership(composition: Composition, old: Participation[]): Participati
       role: fixed ? 'keeper' : previous?.role ?? 'line' };
   });
 }
-export function initialResult(composition: Composition): Result {
-  return { teamNames: { ...defaultTeamNames }, composition: structuredClone(composition), participants: membership(composition, []), score: { A: 0, B: 0 }, goals: [], keepers: [] };
+export function initialResult(composition: Composition, counts: PlayerCount[] = []): Result {
+  return { teamNames: { ...defaultTeamNames }, composition: structuredClone(composition), participants: membership(composition, []), score: { A: countScore(counts, 'A'), B: countScore(counts, 'B') }, goals: [], counts, keepers: [] };
 }
 const opposite = (side: Side): Side => side === 'A' ? 'B' : 'A';
 
-function PlayerSelect({ label, value, ids, players, optional = false, onChange }: { label: string; value: number | null; ids: number[]; players: Player[]; optional?: boolean; onChange: (id: number | null) => void }) {
+function PlayerSelect({ label, value, ids, players, onChange }: { label: string; value: number | null; ids: number[]; players: Player[]; onChange: (id: number | null) => void }) {
   return <label>{label}<select aria-label={label} value={value || ''} onChange={(event) => onChange(Number(event.target.value) || null)}>
-    <option value="">{optional ? 'Não informado' : 'Selecionar'}</option>
+    <option value="">Selecionar</option>
     {ids.map((id) => <option key={id} value={id}>{playerName(players.find((p) => p.id === id), id)}</option>)}
   </select></label>;
 }
 export function ResultEditor({ result, selected, players, onChange }: { result: Result; selected: number[]; players: Player[]; onChange: (result: Result) => void }) {
   const teamNames = teamNamesFor(result);
-  function updateGoal(index: number, goal: Goal) { onChange({ ...result, goals: result.goals.map((g, i) => i === index ? goal : g) }); }
+  const counts = result.counts ?? fromGoals(result.goals);
   function updateKeeper(index: number, keeper: KeeperAppearance) { onChange({ ...result, keepers: result.keepers.map((k, i) => i === index ? keeper : k) }); }
   function compChange(composition: Composition) {
     const keepers = result.keepers.filter((keeper) => composition[keeper.side].players.includes(keeper.player) &&
@@ -40,7 +41,9 @@ export function ResultEditor({ result, selected, players, onChange }: { result: 
       concededBy: goal.concededBy !== null && (composition[opposite(goal.side)].keeper === goal.concededBy ||
         keepers.some((keeper) => keeper.side === opposite(goal.side) && keeper.player === goal.concededBy)) ? goal.concededBy : null,
     }));
-    onChange({ ...result, composition, participants, keepers, goals });
+    const filtered = counts.filter((row) => composition[row.side].players.includes(row.player));
+    const changed = filtered.length !== counts.length;
+    onChange({ ...result, composition, participants, keepers, goals: changed ? [] : goals, ...(result.counts || changed ? { counts: filtered } : {}) });
   }
   return <div className="form-stack">
     <h3>Nomes dos times</h3>
@@ -57,22 +60,12 @@ export function ResultEditor({ result, selected, players, onChange }: { result: 
       <label>Função predominante<select value={entry.role} onChange={(e) => onChange({ ...result, participants: result.participants.map((p, i) => i === index ? { ...p, role: e.target.value as Participation['role'] } : p) })}>
         <option value="line">Linha / revezamento</option><option value="keeper">Goleiro</option></select></label>
     </div>)}
-    <h3>Placar final</h3><div className="score-grid">{sides.map((side) => <label key={side}>Gols - {teamNames[side]}<input type="number" min={0} max={200} value={result.score[side]} onChange={(e) => onChange({ ...result, score: { ...result.score, [side]: Number(e.target.value) } })} /></label>)}</div>
-    <h3>Eventos de gol</h3>
-    {result.goals.map((goal, index) => {
-      const concededTeam = opposite(goal.side);
-      const keeperTeam = result.composition[concededTeam];
-      const keeperIds = [...new Set([...result.keepers.filter((k) => k.side === concededTeam).map((k) => k.player), ...(keeperTeam.keeper ? [keeperTeam.keeper] : [])])];
-      return <fieldset className="event-card" key={index}><legend>Gol {index + 1}</legend><div className="form-stack">
-        <label>Time beneficiado<select value={goal.side} onChange={(e) => updateGoal(index, { ...goal, side: e.target.value as Side, author: 0, assist: null, concededBy: null })}>{sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}</select></label>
-        <label className="check-label"><input type="checkbox" checked={goal.own} onChange={(e) => updateGoal(index, { ...goal, own: e.target.checked, author: 0, assist: null })} />Gol contra</label>
-        <PlayerSelect label="Autor" value={goal.author} ids={result.composition[goal.own ? opposite(goal.side) : goal.side].players} players={players} onChange={(id) => updateGoal(index, { ...goal, author: id ?? 0 })} />
-        {!goal.own && <PlayerSelect optional label="Assistência" value={goal.assist} ids={result.composition[goal.side].players.filter((id) => id !== goal.author)} players={players} onChange={(id) => updateGoal(index, { ...goal, assist: id })} />}
-        <PlayerSelect optional label="Goleiro que sofreu o gol" value={goal.concededBy} ids={keeperIds} players={players} onChange={(id) => updateGoal(index, { ...goal, concededBy: id })} />
-        <Button variant="outline" onClick={() => onChange({ ...result, goals: result.goals.filter((_, i) => i !== index) })}>Remover gol</Button>
-      </div></fieldset>;
-    })}
-    <Button variant="outline" onClick={() => onChange({ ...result, goals: [...result.goals, { side: 'A', author: 0, assist: null, own: false, concededBy: null }] })}>Adicionar gol</Button>
+    <h3>Placar final</h3><div className="score-grid">{sides.map((side) => <label key={side}>Gols - {teamNames[side]}<input type="number" min={0} max={200} value={result.score[side]} onChange={(e) => { const value = Math.max(0, Math.min(200, Math.trunc(Number(e.target.value)))); onChange({ ...result, score: { ...result.score, [side]: value } }); }} /></label>)}</div>
+    <h3>Gols e assistências</h3>
+    <p className="muted">Distribua os gols conforme o placar final. Assistências são opcionais; gols contra contam para a equipe adversária.</p>
+    <GoalCounter composition={result.composition} counts={counts} players={players} names={teamNames} score={result.score}
+      onAdjust={(side, player, field, delta) => onChange({ ...result, goals: [], counts: adjustCount(counts, side, player, field, delta) })} />
+    {!countsFit(counts, result.score, true) && <p className="form-error">Ajuste os contadores para corresponder ao placar e às assistências válidas antes de finalizar.</p>}
     <h3>Atuações no gol</h3><p className="muted">Goleiros fixos sem lançamento adicional são considerados integrais. Informe revezamentos ou atuações parciais quando conhecidos.</p>
     {result.keepers.map((keeper, index) => <fieldset className="event-card" key={index}><legend>Atuação {index + 1}</legend>
       <label>Time<select value={keeper.side} onChange={(e) => updateKeeper(index, { ...keeper, side: e.target.value as Side, player: 0 })}>{sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}</select></label>

@@ -209,3 +209,20 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ring); outline-
 .trophy-grid .trophy-name { display: block; text-align: left; overflow-wrap: anywhere; }
 .trophy-grid .ranking-list small { font-size: .7rem; color: var(--muted-foreground); }
 @media (max-width: 680px) { .public-marker { min-height: 44px; } .ranking-list li { grid-template-columns: 1.8rem minmax(0, 1fr) auto; gap: .4rem; } .ranking-name { grid-template-columns: 1.8rem minmax(0, 1fr); gap: .4rem; } .public-score { font-size: .82rem; } }
+.counter-teams { display: grid; gap: 1rem; min-width: 0; }
+.counter-team { min-width: 0; border: 1px solid var(--border); border-radius: .6rem; padding: .65rem; display: grid; gap: .5rem; }
+.counter-team h3 { overflow-wrap: anywhere; }
+.counter-grid { display: grid; grid-template-columns: minmax(0,1fr) repeat(3,minmax(0,auto)); align-items: center; gap: .4rem; font-size: .8rem; }
+.counter-grid > span { text-align: center; font-weight: 600; overflow-wrap: anywhere; }
+.counter-grid > span:first-child { text-align: left; }
+.counter-player { display: contents; }
+.counter-player > strong { overflow-wrap: anywhere; }
+.counter-step { display: flex; align-items: center; justify-content: center; gap: .25rem; font-variant-numeric: tabular-nums; }
+.counter-step button { min-width: 32px; min-height: 38px; padding: .2rem; }
+.counter-step > span { min-width: 1.1rem; text-align: center; font-weight: 700; }
+@media (max-width: 620px) {
+  .counter-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .counter-grid > span:first-child { display: none; }
+  .counter-player > strong { grid-column: 1/-1; border-top: 1px solid var(--border); padding-top: .5rem; }
+  .counter-step button { min-width: 32px; min-height: 44px; }
+}

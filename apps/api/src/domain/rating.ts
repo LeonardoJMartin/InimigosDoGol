@@ -37,8 +37,8 @@ function keeperPerformance(result: Result, player: Participation): number | null
   for (const entry of appearances) {
     const conceded = result.goals.filter((goal) => goal.side === opposite(entry.side));
     const duration = entry.full ? 60 : entry.minutes;
-    if (!duration || (!entry.full && conceded.some((goal) => goal.concededBy === null))) continue;
-    const count = entry.full ? conceded.length : conceded.filter((goal) => goal.concededBy === entry.player).length;
+    if (!duration || (!entry.full && (result.counts ? result.score[opposite(entry.side)] > 0 : conceded.some((goal) => goal.concededBy === null)))) continue;
+    const count = entry.full ? result.score[opposite(entry.side)] : conceded.filter((goal) => goal.concededBy === entry.player).length;
     measures.push(clamp(100 - (100 / model.concededScale) * count * 60 / duration));
   }
   return measures.length ? mean(measures) : null;
@@ -51,8 +51,8 @@ export function evaluate(result: Result, player: Participation, teams: MatchStre
   const expected = clamp(50 + ((teams[side].total ?? 50) - (teams[opposite(side)].total ?? 50)) * 50 / model.expectationScale);
   const outcome = clamp(50 + (actual - expected) / 2);
   const collective = clamp(50 + 50 * margin / model.marginScale);
-  const goals = result.goals.filter((goal) => !goal.own && goal.author === player.player).length;
-  const assists = result.goals.filter((goal) => !goal.own && goal.assist === player.player).length;
+  const goals = result.counts ? result.counts.filter((row) => row.player === player.player).reduce((sum, row) => sum + row.goals, 0) : result.goals.filter((goal) => !goal.own && goal.author === player.player).length;
+  const assists = result.counts ? result.counts.filter((row) => row.player === player.player).reduce((sum, row) => sum + row.assists, 0) : result.goals.filter((goal) => !goal.own && goal.assist === player.player).length;
   const keeper = keeperPerformance(result, player);
   const individual = player.role === 'keeper' ? (keeper ?? 50) * model.weights.individual :
     clamp(goals * 100 / model.goalsTarget) * model.weights.lineGoal + clamp(assists * 100 / model.assistsTarget) * model.weights.lineAssist;

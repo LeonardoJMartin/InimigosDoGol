@@ -22,7 +22,7 @@ function publication(match: Match): PublicMatch | null {
     originalDate: match.published?.date ?? null, lineup: publicLineup(published),
     originalLineup: publicLineup(match.published),
     played: played ? { composition: played.composition, score: played.score, teamNames: played.teamNames,
-      participants: played.participants, goals: played.goals } : null,
+      participants: played.participants, goals: played.goals, ...(played.counts ? { counts: played.counts } : {}) } : null,
     effectiveStrength: played ? match.effectiveStrength : null,
     model: played ? match.model : null,
     recalculatedAt: played ? match.recalculatedAt : null,
@@ -56,6 +56,10 @@ export function registerPublicRoutes(app: FastifyInstance, management: Managemen
       return reply.code(403).send({ message: 'Origem pública não autorizada.' });
     }
   }
+  app.get('/api/public/live', (request, reply) => {
+    if (authorize(request, reply)) return reply;
+    return management.liveMatches();
+  });
   app.get('/api/public/visibility', (request, reply) => {
     if (authorize(request, reply)) return reply;
     return { trophiesPublic: management.trophiesPublic() };

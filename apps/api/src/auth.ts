@@ -14,7 +14,7 @@ export function createAuth(database: ReturnType<typeof openDatabase>, config: Au
     baseURL: config.origin,
     secret: config.secret,
     trustedOrigins: config.trustedOrigins,
-    emailAndPassword: { enabled: true, disableSignUp: !bootstrap, autoSignIn: false, minPasswordLength: 12 },
+    emailAndPassword: { enabled: true, disableSignUp: !bootstrap, autoSignIn: false, minPasswordLength: 8 },
     advanced: { useSecureCookies: config.origin.startsWith('https:'), crossSubDomainCookies: { enabled: false } },
     rateLimit: { enabled: true, window: 60, max: 60, customRules: { '/sign-in/email': { window: 60, max: 5 } } },
   });

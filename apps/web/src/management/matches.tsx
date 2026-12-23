@@ -6,6 +6,7 @@ import { Card } from '../components/ui/card';
 import { CompositionEditor, DrawPanel, freshComposition, sides, StrengthPanel } from './composition';
 import { playerName, RatingInfo } from './players';
 import { initialResult, ResultEditor } from './result';
+import { countsFit } from '../components/goal-counter';
 import { defaultTeamNames, formatMatchScore, teamNamesFor } from '../lib/team-names';
 
 const statusLabel: Record<MatchStatus, string> = { draft: 'Em preparação', confirmed: 'Confirmada', finalized: 'Finalizada', cancelled: 'Cancelada' };
@@ -66,11 +67,25 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     }
     setForm({ ...form, selected: selected ? [...form.selected, player] : form.selected.filter((id) => id !== player), planned });
   }
+  async function beginResult() {
+    if (!id) { setForm({ ...form, result: initialResult(form.planned) }); return; }
+    setPending(true); setError('');
+    try {
+      const match = await api<Match>('admin/matches/' + id);
+      const counts = match.liveCounts ?? [];
+      if (counts.some((row) => !form.planned[row.side].players.includes(row.player))) {
+        setError('A escalação editada não corresponde ao contador ao vivo. Abra a escalação salva e ajuste a composição efetiva no resultado.');
+        return;
+      }
+      setForm((current) => current === form ? { ...current, result: initialResult(current.planned, counts) } : current);
+    } catch (failure) { setError(message(failure)); }
+    finally { setPending(false); }
+  }
   async function save(status: MatchStatus) {
     setError(''); setSuccess(''); setPending(true);
     try {
       const match = await api<Match>('admin/matches' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', { ...form, status });
-      open(match); setSuccess('Partida salva. ' + statusLabel[match.status] + '.'); await refresh();
+      open(match); setSuccess('Partida salva. ' + statusLabel[match.status] + '.'); window.dispatchEvent(new Event('live-updated')); await refresh();
     } catch (failure) { setError(message(failure)); } finally { setPending(false); }
   }
   const saved = matches.find((match) => match.id === id);
@@ -125,8 +140,8 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
           <ResultEditor result={form.result} selected={form.selected} players={players} onChange={(result) => setForm({ ...form, result })} />
           <h3>Forças efetivas</h3><StrengthPanel preview={effectivePreview} teamNames={teamNamesFor(form.result)} />
           {final && <p className="muted">A correção é aplicada somente após finalização válida. O histórico posterior será recalculado.</p>}
-          <Button disabled={pending} onClick={() => void save('finalized')}>{final ? 'Concluir correção' : 'Finalizar partida'}</Button>
-        </> : <Button variant="outline" onClick={() => setForm({ ...form, result: initialResult(form.planned) })}>Registrar resultado (inclusive retroativo)</Button>}
+          <Button disabled={pending || (!!form.result.counts && !countsFit(form.result.counts, form.result.score, true))} onClick={() => void save('finalized')}>{final ? 'Concluir correção' : 'Finalizar partida'}</Button>
+        </> : <Button variant="outline" onClick={() => void beginResult()} disabled={pending}>Registrar resultado (inclusive retroativo)</Button>}
         {saved?.ratings.length ? <details className="info-panel"><summary>Ratings históricos</summary>
           {saved.ratings.map((rating) => <p key={rating.player}>{playerName(players.find((p) => p.id === rating.player), rating.player)} · {rating.before.toFixed(2)} → {rating.after.toFixed(2)} ({rating.appearances} partidas)</p>)}
           <p>Recalculado em {saved.recalculatedAt} · versão {saved.model?.version}</p></details> : null}

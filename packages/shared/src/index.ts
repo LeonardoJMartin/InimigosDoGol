@@ -60,12 +60,28 @@ export interface KeeperAppearance {
   full: boolean;
   minutes: number | null;
 }
+export interface PlayerCount {
+  side: Side;
+  player: number;
+  goals: number;
+  assists: number;
+  ownGoals: number;
+}
+export type CountField = 'goals' | 'assists' | 'ownGoals';
+export interface LiveMatch {
+  id: number;
+  date: string;
+  composition: Composition;
+  counts: PlayerCount[];
+  players: Pick<Player, 'id' | 'name' | 'nickname'>[];
+}
 export interface Result {
   teamNames?: TeamNames;
   composition: Composition;
   participants: Participation[];
   score: Record<Side, number>;
   goals: Goal[];
+  counts?: PlayerCount[];
   keepers: KeeperAppearance[];
 }
 export interface MatchInput {
@@ -103,6 +119,7 @@ export interface PublishedLineup { composition: Composition; strength: MatchStre
 export interface Match extends MatchInput {
   id: number;
   season: number;
+  liveCounts?: PlayerCount[];
   published: PublishedLineup | null;
   lastPublished: PublishedLineup | null;
   effectiveStrength: MatchStrength | null;
@@ -217,7 +234,7 @@ export interface PublicMatch {
   originalDate: string | null;
   originalLineup: PublicLineup | null;
   lineup: PublicLineup | null;
-  played: Pick<Result, 'composition' | 'score' | 'participants' | 'goals' | 'teamNames'> | null;
+  played: Pick<Result, 'composition' | 'score' | 'participants' | 'goals' | 'counts' | 'teamNames'> | null;
   effectiveStrength: MatchStrength | null;
   model: RatingModel | null;
   recalculatedAt: string | null;

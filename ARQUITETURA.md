@@ -137,7 +137,9 @@ O SQLite utilizará um arquivo persistente em disco local, separado dos artefato
 | Configurações | Visibilidade dos troféus e parâmetros operacionais. |
 | Autenticação | Conta administrativa e sessões gerenciadas pelo Better Auth. |
 
-O histórico das partidas e seus eventos será a fonte das estatísticas e classificações. Resultados derivados eventualmente armazenados deverão poder ser recalculados de forma consistente.
+O histórico das partidas, seus contadores individuais finalizados e os eventos detalhados legados será a fonte das estatísticas e classificações. Resultados derivados eventualmente armazenados deverão poder ser recalculados de forma consistente.
+
+A partida possui um contador provisório persistido em SQLite, separado do resultado final. A API pública GET /api/public/live fornece apenas partidas confirmadas e seus jogadores e totais. As rotas administrativas GET /api/admin/live e POST /api/admin/live/:id exigem autorização de gestão; as alterações incrementais são transacionais, limitadas aos jogadores da escalação e validadas no servidor. O frontend consulta os dados a cada três segundos. Na finalização, os totais por equipe e jogador são gravados no resultado e o contador provisório é limpo na mesma transação. O resultado agregado não cria associações artificiais entre autor e assistente; resultados legados continuam aceitos e consultáveis.
 
 Os cálculos de desempenho deverão utilizar apenas partidas realizadas e finalizadas. O cancelamento ou a remarcação deverão preservar a integridade do histórico e impedir contagens indevidas ou duplicadas. O formato escolhido definirá a quantidade de vagas simultâneas de cada equipe, incluindo o goleiro.
 

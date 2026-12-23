@@ -1,13 +1,14 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, useLocation } from 'react-router-dom';
-import { CalendarDays, ChartNoAxesColumnIncreasing, ClipboardList, House, Users, Trophy } from 'lucide-react';
+import { Activity, CalendarDays, ChartNoAxesColumnIncreasing, ClipboardList, House, Users, Trophy } from 'lucide-react';
 import { SpaceContent } from './components/space';
 import type { NavigationItem } from './components/shell';
 import './styles.css';
 import { PublicHome, LineupsPage, RankingsPage, PublicPlayersPage, PublicMatchesPage } from './public/pages';
 import { TrophiesPage } from './public/awards';
 import { api } from './management/api';
+import { LivePage, useLiveMatches } from './components/goal-counter';
 
 const items: NavigationItem[] = [
   { label: 'Início', path: '/', icon: House, description: 'Visão geral da temporada.' },
@@ -34,10 +35,13 @@ function PublicApp() {
     const timer = window.setInterval(refresh, 5000);
     return () => { current = false; window.removeEventListener('focus', refresh); window.clearInterval(timer); };
   }, [pathname, search]);
-  const navigation = visible ? [...items, trophyItem] : items;
+  const live = useLiveMatches();
+  const navigation = [...items];
+  if (live.matches.length) navigation.splice(2, 0, { label: 'Placar ao vivo', path: '/ao-vivo', icon: Activity, description: 'Gols e assistências da partida.' });
+  if (visible) navigation.push(trophyItem);
   return <SpaceContent items={navigation} pages={{
     '/': <PublicHome items={navigation} />, '/escalacao': <LineupsPage />, '/ranking': <RankingsPage />,
-    '/jogadores': <PublicPlayersPage showTrophies={visible} />, '/partidas': <PublicMatchesPage />, '/trofeus': <TrophiesPage />,
+    '/jogadores': <PublicPlayersPage showTrophies={visible} />, '/partidas': <PublicMatchesPage />, '/trofeus': <TrophiesPage />, '/ao-vivo': <LivePage live={live} />,
   }} />;
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><PublicApp /></BrowserRouter></StrictMode>);

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Composition, MatchInput, Player, Result, Side } from '@idg/shared';
+import type { Composition, MatchInput, Player, PlayerCount, Result, Side } from '@idg/shared';
 import { effectiveKeepers, goalSide, opposite, sides } from './rating.js';
 
 const id = z.number().int().positive().safe();
@@ -9,11 +9,15 @@ const draftId = z.number().int().nonnegative().safe();
 const team = z.object({ players: ids, mode: z.enum(['hired', 'fixed', 'rotation']), keeper: id.nullable(),
   positions: z.record(z.string().regex(/^\d+$/), z.enum(['goleiro', 'fixo', 'ala', 'pivô'])).optional() }).strict();
 export const compositionSchema = z.object({ format: z.union([z.literal(4), z.literal(5)]), A: team, B: team }).strict();
+const count = z.number().int().min(0).max(200);
+const countsSchema = z.array(z.object({ side, player: id, goals: count, assists: count, ownGoals: count }).strict()).max(200);
+export const countChangeSchema = z.object({ side, player: id, field: z.enum(['goals', 'assists', 'ownGoals']), delta: z.union([z.literal(1), z.literal(-1)]) }).strict();
 const resultSchema = z.object({
   teamNames: z.object({ A: z.string().trim().max(60), B: z.string().trim().max(60) }).strict().optional(),
   composition: compositionSchema,
   participants: z.array(z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']) }).strict()).max(100),
   score: z.object({ A: z.number().int().min(0).max(200), B: z.number().int().min(0).max(200) }).strict(),
+  counts: countsSchema.optional(),
   goals: z.array(z.object({ side, author: draftId, assist: id.nullable(), own: z.boolean(), concededBy: id.nullable() }).strict()).max(400),
   keepers: z.array(z.object({ player: draftId, side, full: z.boolean(), minutes: z.number().int().min(1).max(60).nullable() }).strict()).max(200),
 }).strict();
@@ -67,6 +71,21 @@ export function validateComposition(composition: Composition, selected: number[]
   if (complete && !effective) require(Math.abs(composition.A.players.length - composition.B.players.length) <= 1, 'Distribua o rodízio com diferença máxima de um jogador.');
 }
 
+export function countedScore(counts: PlayerCount[], side: Side) {
+  return counts.reduce((sum, row) => sum + (row.side === side ? row.goals : row.ownGoals), 0);
+}
+export function validateCounts(counts: PlayerCount[], composition: Composition, score: Record<Side, number>) {
+  require(unique(counts.map((row) => row.side + ':' + row.player)), 'Contador duplicado.');
+  require(counts.every((row) => composition[row.side].players.includes(row.player) &&
+    [row.goals, row.assists, row.ownGoals].every((n) => Number.isInteger(n) && n >= 0 && n <= 200)), 'Contador inválido ou jogador fora da escalação.');
+  for (const side of sides) {
+    const team = counts.filter((row) => row.side === side);
+    const regular = team.reduce((sum, row) => sum + row.goals, 0);
+    require(score[side] <= 200 && countedScore(counts, side) === score[side], 'Placar não corresponde aos gols do time ' + side);
+    require(team.reduce((sum, row) => sum + row.assists, 0) <= regular &&
+      team.every((row) => row.assists + row.goals <= regular), 'Assistências incompatíveis com os gols do time ' + side + '.');
+  }
+}
 function validateResult(result: Result, selected: number[]) {
   const participants = result.participants;
   const actual = participants.map((entry) => entry.player);
@@ -100,6 +119,11 @@ function validateResult(result: Result, selected: number[]) {
     require(!acts.some((keeper) => keeper.full) || entry.sides.length === 1, 'Goleiro integral não pode atuar nos dois lados.');
   }
 
+  if (result.counts) {
+    require(result.goals.length === 0, 'Use somente o contador ou os eventos de gol.');
+    validateCounts(result.counts, result.composition, result.score);
+    return { ...result, keepers };
+  }
   for (const goal of result.goals) {
     require(belongs(goal.author, goalSide(goal)), 'Autor incompatível com o time do gol.');
     require(!goal.own || goal.assist === null, 'Gol contra não possui assistência.');
@@ -122,7 +146,7 @@ export function validateMatch(input: MatchInput, players: Map<number, Player>, p
   if (input.result) {
     const result = input.result;
     require([...result.composition.A.players, ...result.composition.B.players, ...result.participants.map((p) => p.player),
-      ...result.goals.flatMap((g) => [g.author, g.assist, g.concededBy]), ...result.keepers.map((k) => k.player)]
+      ...result.goals.flatMap((g) => [g.author, g.assist, g.concededBy]), ...(result.counts ?? []).map((row) => row.player), ...result.keepers.map((k) => k.player)]
       .every((id) => id === null || id === 0 || input.selected.includes(id)), 'Resultado possui jogador fora da lista.');
   }
   return input;

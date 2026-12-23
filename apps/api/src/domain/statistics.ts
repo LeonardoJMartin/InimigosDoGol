@@ -57,14 +57,14 @@ export function statistics(players: Player[], matches: Match[], season: number |
       const scored = result.score[reference];
       const conceded = result.score[opposite(reference)];
       const outcomeValue = outcome(scored - conceded);
-      const goals = result.goals.filter((goal) => !goal.own && goal.author === player.id);
-      const assists = result.goals.filter((goal) => !goal.own && goal.assist === player.id);
+      const goals = result.counts ? result.counts.filter((row) => row.player === player.id).flatMap((row) => Array.from({ length: row.goals }, () => ({ side: row.side }))) : result.goals.filter((goal) => !goal.own && goal.author === player.id);
+      const assists = result.counts ? result.counts.filter((row) => row.player === player.id).reduce((sum, row) => sum + row.assists, 0) : result.goals.filter((goal) => !goal.own && goal.assist === player.id).length;
       const appearances = keepers.filter((entry) => entry.player === player.id);
       stats.games++;
       stats.scored += scored;
       stats.conceded += conceded;
       stats.goals += goals.length;
-      stats.assists += assists.length;
+      stats.assists += assists;
       progress.losingGoals += goals.filter((goal) => result.score[goal.side] < result.score[opposite(goal.side)]).length;
       stats.recent = [...stats.recent, outcomeValue].slice(-5);
       if (outcomeValue === 'win') stats.wins++;
@@ -75,7 +75,7 @@ export function statistics(players: Player[], matches: Match[], season: number |
       if (!appearances.some((entry) => entry.full)) {
         progress.lineGames++;
         progress.lineGoals += goals.length;
-        progress.lineAssists += assists.length;
+        progress.lineAssists += assists;
         progress.drought = goals.length ? 0 : progress.drought + 1;
         progress.bestDrought = Math.max(progress.bestDrought, progress.drought);
       }
@@ -87,9 +87,9 @@ export function statistics(players: Player[], matches: Match[], season: number |
       else keeper.partialGames++;
       for (const entry of appearances) {
         const opposingGoals = result.goals.filter((goal) => goal.side === opposite(entry.side));
-        const count = entry.full ? opposingGoals.length : opposingGoals.filter((goal) => goal.concededBy === player.id).length;
+        const count = entry.full ? result.score[opposite(entry.side)] : opposingGoals.filter((goal) => goal.concededBy === player.id).length;
         const minutes = entry.full ? 60 : entry.minutes;
-        const measured = minutes !== null && (entry.full || opposingGoals.every((goal) => goal.concededBy !== null));
+        const measured = minutes !== null && (entry.full || (result.counts ? result.score[opposite(entry.side)] === 0 : opposingGoals.every((goal) => goal.concededBy !== null)));
         keeper.conceded += count;
         if (entry.full) {
           keeper.completeConceded += count;

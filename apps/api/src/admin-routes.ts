@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Management } from './domain/service.js';
-import { DomainError, drawSchema, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
+import { DomainError, countChangeSchema, drawSchema, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
 import { model } from './domain/rating.js';
 import { seasonData, seasonQuery } from './public-routes.js';
 
@@ -18,6 +18,8 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   app.post('/api/admin/players', (request, reply) => reply.code(201).send(management.savePlayer(playerSchema.parse(request.body))));
   app.put('/api/admin/players/:id', (request) => management.savePlayer(playerSchema.parse(request.body), routeId.parse(request.params).id));
   app.get('/api/admin/seasons', () => management.seasons());
+  app.get('/api/admin/live', () => management.liveMatches());
+  app.post('/api/admin/live/:id', (request) => management.changeLiveCount(routeId.parse(request.params).id, countChangeSchema.parse(request.body)));
   app.get('/api/admin/matches', () => management.matches());
   app.get('/api/admin/matches/:id', (request) => management.match(routeId.parse(request.params).id));
   app.post('/api/admin/matches', (request, reply) => reply.code(201).send(management.saveMatch(matchSchema.extend({ requestKey: z.uuid() }).parse(request.body))));

@@ -141,6 +141,8 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 
 **Pendências para aprovação final da Etapa 3** — o responsável registrará o domínio futuramente. Nessa ocasião, será feita a configuração do Caddy, DNS e HTTPS, o provisionamento da conta administrativa operacional e a verificação dos dois endereços públicos. A aplicação, os backups e a restauração foram aprovados no ambiente interno. A etapa permanece aberta até a publicação externa.
 
+**Atualização operacional em 22 de dezembro de 2026 (horário de Brasília)** - o domínio `inimigosdogol.com.br` foi confirmado como registrado, com vencimento em 22/12/2027. Com autorização do responsável, o modo DNS avançado e os registros A de `inimigosdogol.com.br` e `gestao.inimigosdogol.com.br`, ambos para `163.176.244.14`, foram salvos e conferidos no painel do Registro.br às 20h57. A propagação externa ainda não foi validada. Diagnóstico SSH executado pelo responsável confirmou a versão `54af220` ativa, API saudável, backup agendado e serviços MyFinances ativos; portas 80/443 sem processos em escuta e Caddy inativo. O acesso SSH direto do ambiente de desenvolvimento foi bloqueado. A preparação do Caddy e da conta administrativa foi encaminhada ao responsável; Caddy, ingresso 80/443, HTTPS e testes públicos continuam pendentes de confirmação.
+
 ## Etapa 4 — Estatísticas completas, troféus e retrospectiva
 
 Estas funcionalidades utilizam os dados coletados desde o lançamento inicial e poderão ser entregues durante a coleta semanal. A classificação dos troféus Craque e Revelação depende do motor inicial de rating concluído na etapa 2.

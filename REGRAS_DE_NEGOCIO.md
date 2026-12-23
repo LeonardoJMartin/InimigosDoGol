@@ -140,7 +140,7 @@ Cada equipe poderá utilizar uma das configurações abaixo.
 - Os ratings iniciais de referência para o gol serão 70 para goleiro de aluguel, 50 para goleiro fixo do grupo e 40 para revezamento. Essas referências poderão ser calibradas com o histórico.
 - As referências acima correspondem à força específica da função de goleiro para compor as equipes. O sistema terá um único rating geral público por jogador, e poderá utilizar a força específica da função no gol internamente para o equilíbrio, conforme os dados disponíveis.
 - O goleiro fixo não integrará a média dos jogadores de linha da equipe. No revezamento no gol, a média de linha incluirá todos os jogadores que se alternam entre linha e gol e o componente de goleiro utilizará a força estimada do revezamento.
-- No revezamento, a identificação do responsável pelo gol sofrido será opcional. Sem essa informação, o gol sofrido será contabilizado para a equipe.
+- No revezamento, o lançamento por contador não identifica o responsável individual pelo gol sofrido. O gol sofrido será contabilizado para a equipe; registros históricos detalhados permanecem válidos.
 - O administrador registrará a modalidade efetivamente utilizada ao finalizar a partida. Para cada atuação de goleiro identificada, será possível indicar se foi integral ou parcial, e informar o tempo de atuação quando conhecido.
 
 ## 7. Rodízio e trocas durante a partida
@@ -163,12 +163,20 @@ O administrador deverá registrar o placar final de cada equipe, contendo númer
 
 - Um gol normal deverá ser creditado ao respectivo autor, que deverá ser um participante efetivo da equipe em que atuava naquele momento.
 - Cada gol poderá ter uma assistência individual ou nenhuma assistência.
-- Quando informada, a assistência deverá estar vinculada ao gol correspondente e a outro jogador que atuou pela mesma equipe do autor naquele evento. O autor e o assistente devem ter participado efetivamente da partida.
+- Nos novos lançamentos por contador, gols e assistências serão registrados como totais por jogador e equipe, sem identificar a associação entre um gol e uma assistência. O total de assistências não pode ultrapassar os gols normais da equipe, e cada jogador não pode receber assistência por um gol próprio. Eventos detalhados anteriores permanecem válidos.
 - O sistema deverá permitir o registro de gol contra, atribuindo o gol ao placar da equipe beneficiada e identificando o autor como participante efetivo da equipe adversária no evento. O gol contra ficará fora das estatísticas individuais de gols e assistências.
 - O administrador poderá salvar resultados ou eventos incompletos em preparação. Para finalizar uma partida, inclusive no lançamento retroativo, a composição efetiva deverá possuir a quantidade mínima de atletas, jogadores identificados, configuração do goleiro e vínculos de participação compatíveis com o formato em que foi realizada. Atletas que atuaram pelos dois lados poderão ter vínculo com ambas as equipes e serão contabilizados uma única vez nas estatísticas pessoais. O placar de cada equipe deverá corresponder à soma de seus eventos de gol, incluindo os gols contra que a beneficiaram. Dados inconsistentes deverão ser identificados para correção antes da finalização.
 - Gols de goleiros e reservas serão contabilizados normalmente quando ocorrerem.
 
-### 8.3. Correções posteriores
+### 8.3. Placar ao vivo
+
+- A seção Placar ao vivo é exibida somente para partidas com escalação confirmada, tanto no site público quanto na gestão. O público consulta os totais, e exclusivamente a gestão autenticada pode incrementá-los ou decrementá-los.
+- Os contadores de gols, assistências e gols contra são persistidos por partida e jogador da escalação, com atualização automática da consulta pública. O placar provisório resulta dos gols registrados, incluindo gols contra.
+- O registro de resultado carrega os contadores e o placar provisório. A composição efetiva pode ser corrigida e os contadores são limitados pelo placar final. A finalização exige a distribuição completa dos gols; assistências são opcionais.
+- Goleiros fixos integrais recebem os gols sofridos da equipe automaticamente. Não há campo de goleiro que sofreu cada gol nos novos lançamentos.
+- A finalização válida limpa o contador provisório e oculta a seção quando não houver outra escalação confirmada. O cancelamento também encerra o contador. Os dados finais continuam no histórico e nas estatísticas.
+
+### 8.4. Correções posteriores
 
 O administrador poderá corrigir escalações, resultados e eventos de partidas já registradas. Após a alteração, o sistema deverá recalcular as estatísticas, as classificações gerais e dos troféus e os ratings afetados, mantendo os dados consistentes com os registros corrigidos.
 

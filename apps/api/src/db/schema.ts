@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { check, integer, real, sqliteTable, text, primaryKey } from 'drizzle-orm/sqlite-core';
-import type { Composition, MatchStatus, MatchStrength, PublishedLineup, Position, RatingModel, RatingSnapshot, Result } from '@idg/shared';
+import type { Composition, MatchStatus, MatchStrength, PublishedLineup, Position, PlayerCount, RatingModel, RatingSnapshot, Result } from '@idg/shared';
 
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),
@@ -64,6 +64,7 @@ export const matches = sqliteTable('matches', {
   selected: text('selected', { mode: 'json' }).$type<number[]>().notNull(),
   planned: text('planned', { mode: 'json' }).$type<Composition>().notNull(),
   result: text('result', { mode: 'json' }).$type<Result>(),
+  liveCounts: text('live_counts', { mode: 'json' }).$type<PlayerCount[]>().notNull().default([]),
   cancellation: text('cancellation').notNull(),
   published: text('published', { mode: 'json' }).$type<PublishedLineup>(),
   lastPublished: text('last_published', { mode: 'json' }).$type<PublishedLineup>(),

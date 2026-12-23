@@ -226,7 +226,10 @@ function PublicMatchCard({ match, data }: { match: PublicMatch; data: PublicSeas
         {match.played && <><Pitch composition={match.played.composition} data={data} teamNames={teamNames} />
           {match.effectiveStrength && match.model && <Strength strength={match.effectiveStrength} model={match.model} teamNames={teamNames} />}
           {match.recalculatedAt && <p className="muted">Ratings recalculados em {new Date(match.recalculatedAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.</p>}
-          <h3>Gols e assistências</h3>{match.played.goals.length ? <ul className="record-list">{match.played.goals.map((goal, index) => <li className="record" key={index}>
+          <h3>Gols e assistências</h3>{match.played.counts ? (match.played.counts.length ? <ul className="record-list">{match.played.counts.map((row) => <li className="record" key={row.side + ':' + row.player}>
+            <span>{teamNames[row.side]} · <PlayerLink id={row.player} data={data} /></span>
+            <p>{row.goals} gol(s) · {row.assists} assistência(s){row.ownGoals ? ' · ' + row.ownGoals + ' gol(s) contra' : ''}</p>
+          </li>)}</ul> : <p className="muted">Nenhum gol registrado.</p>) : match.played.goals.length ? <ul className="record-list">{match.played.goals.map((goal, index) => <li className="record" key={index}>
             <span>{teamNames[goal.side]} · <PlayerLink id={goal.author} data={data} />{goal.own && ' (gol contra)'}</span>
             {!goal.own && <p>Assistência: {goal.assist === null ? 'Sem assistência' : <PlayerLink id={goal.assist} data={data} />}</p>}</li>)}</ul> : <p className="muted">Nenhum gol registrado.</p>}
           {match.lineup && <details className="info-panel"><summary>Escalação divulgada em {date(match.lineup.date)}</summary><Pitch composition={match.lineup.composition} data={data} />

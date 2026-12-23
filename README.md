@@ -22,7 +22,7 @@ Os dois frontends encaminham `/api` à mesma API durante o desenvolvimento. O ba
 
 ## Conta administrativa
 
-A gestão utiliza Better Auth com cadastro público desabilitado. Antes do primeiro acesso, configure no ambiente da API um segredo aleatório estável com pelo menos 32 caracteres (`BETTER_AUTH_SECRET`) e as credenciais iniciais (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, no mínimo 12 caracteres). Execute uma vez:
+A gestão utiliza Better Auth com cadastro público desabilitado. Antes do primeiro acesso, configure no ambiente da API um segredo aleatório estável com pelo menos 32 caracteres (`BETTER_AUTH_SECRET`) e as credenciais iniciais (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, no mínimo 8 caracteres). Execute uma vez:
 
 ```sh
 pnpm --filter @idg/api admin:provision
