@@ -3,19 +3,26 @@ import type { CalibrationStatus, Composition, Match, MatchInput, MatchStatus, Pl
 import { api, message } from './api';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
-import { CompositionEditor, DrawPanel, freshComposition, sides, StrengthPanel } from './composition';
+import { CompositionEditor, DrawPanel, type DrawHistory, freshComposition, sides, StrengthPanel } from './composition';
 import { playerName, RatingInfo } from './players';
 import { importLiveResult, initialResult, ResultEditor, unassignedResultEntries } from './result';
 import { countsFit } from '../components/goal-counter';
 import { defaultTeamNames, formatMatchScore, teamNamesFor } from '../lib/team-names';
 
 const statusLabel: Record<MatchStatus, string> = { draft: 'Em preparação', confirmed: 'Confirmada', finalized: 'Finalizada', cancelled: 'Cancelada' };
-type MatchForm = MatchInput & { revision?: number; plannedEditVersion?: number };
+type MatchForm = MatchInput & { revision?: number; plannedEditVersion?: number; drawHistory?: DrawHistory };
 const blank = (): MatchInput => ({ requestKey: crypto.randomUUID(), date: new Date().getFullYear() >= 2027 ? new Date().toLocaleDateString('sv-SE') : '2027-01-05',
   status: 'draft', selected: [], planned: freshComposition(), result: null, cancellation: '' });
 function editable(match: Match): MatchForm {
   const { requestKey, revision, date, status, selected, planned, result, cancellation } = match;
   return structuredClone({ requestKey, revision, date, status, selected, planned, result, cancellation });
+}
+
+function editingRoster(players: Player[], historical?: Composition) {
+  if (!historical) return players;
+  const group = new Set(sides.flatMap((side) => historical[side].players.filter((id) =>
+    historical[side].mode !== 'hired' || historical[side].keeper !== id)));
+  return players.map((p) => p.hired && group.has(p.id) ? { ...p, hired: false } : p);
 }
 
 export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
@@ -47,17 +54,19 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     return () => { current = false; };
   }, [form.date, form.planned, id]);
   const actual = form.result?.composition;
+  const participants = form.result?.participants;
   useEffect(() => {
     let current = true;
     if (!actual || !form.date || Number(form.date.slice(0, 4)) < 2027) return;
     setEffectivePreview(null);
-    void api<Preview>('admin/preview', 'POST', { date: form.date, composition: actual, id, effective: true })
+    const keeperRoles = participants?.filter((entry) => entry.role === 'keeper').map((entry) => entry.player);
+    void api<Preview>('admin/preview', 'POST', { date: form.date, composition: actual, id, effective: true, keeperRoles })
       .then((result) => { if (current) setEffectivePreview(result); }).catch((failure: unknown) => { if (current) setError(message(failure)); });
     return () => { current = false; };
-  }, [form.date, actual, id]);
+  }, [form.date, actual, participants, id]);
   function reset() { setId(undefined); setForm(blank()); setError(''); setSuccess(''); }
-  function open(match: Match) {
-    setId(match.id); setForm(editable(match)); setEditSession((session) => session + 1); setError(''); setSuccess('');
+  function open(match: Match, drawHistory?: DrawHistory) {
+    setId(match.id); setForm({ ...editable(match), drawHistory }); setEditSession((session) => session + 1); setError(''); setSuccess('');
   }
   async function reopen() {
     if (id === undefined || !window.confirm('Reabrir a versão salva e descartar as alterações deste formulário?')) return;
@@ -113,8 +122,9 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     try {
       const input = { ...form, status };
       delete input.plannedEditVersion;
+      delete input.drawHistory;
       const match = await api<Match>('admin/matches' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', input);
-      open(match); setSuccess('Partida salva. ' + statusLabel[match.status] + '.'); window.dispatchEvent(new Event('live-updated')); await refresh();
+      open(match, form.drawHistory); setSuccess('Partida salva. ' + statusLabel[match.status] + '.'); window.dispatchEvent(new Event('live-updated')); await refresh();
     } catch (failure) { setError(message(failure)); } finally { setPending(false); }
   }
   const saved = matches.find((match) => match.id === id);
@@ -156,12 +166,12 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
             {playerName(player)}{!player.active && ' (inativo)'}</label>)}</div>
         <p>{form.selected.length} selecionados</p>
         <h3>Escalação planejada</h3>
-        <CompositionEditor key={editSession + ':' + form.requestKey + ':' + form.plannedEditVersion} prefix="planejado" composition={form.planned} players={players}
+        <CompositionEditor key={editSession + ':' + form.requestKey + ':' + form.plannedEditVersion} prefix="planejado" composition={form.planned} players={editingRoster(players, final ? saved?.planned : undefined)}
           selected={form.selected} onChange={(planned) => setForm({ ...form, planned })} />
         <StrengthPanel preview={preview} /><RatingInfo model={preview?.model ?? null} />
-        {!final && <DrawPanel key={id ?? form.requestKey} form={form} id={id} players={players} preview={preview}
-          onSuggestion={(planned, requested) => setForm((current) => current === requested
-            ? { ...current, planned, plannedEditVersion: (current.plannedEditVersion ?? 0) + 1 } : current)} />}
+        {!final && <DrawPanel key={form.requestKey ?? id} form={form} id={id} players={players} preview={preview}
+          onSuggestion={(planned, requested, drawHistory) => setForm((current) => current === requested
+            ? { ...current, planned, drawHistory, plannedEditVersion: (current.plannedEditVersion ?? 0) + 1 } : current)} />}
         {saved?.published && <details className="info-panel"><summary>Escalação originalmente divulgada</summary>
           <p>{saved.published.date} · Modelo {saved.published.version} · {saved.published.composition.format} × {saved.published.composition.format}</p>
           {sides.map((side) => <div key={side}><strong>{defaultTeamNames[side]} · {saved.published?.strength[side].total?.toFixed(1) ?? '—'}</strong><p>{saved.published?.composition[side].players.map((id) => playerName(players.find((p) => p.id === id), id)).join(', ')}</p></div>)}
@@ -180,7 +190,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
         {form.result ? <>
           {saved && !final && !rescheduling && <Button variant="outline" disabled={pending}
             onClick={() => void beginResult(true)}>{form.result.counts ? 'Recarregar placar ao vivo' : 'Conferir placar ao vivo'}</Button>}
-          <ResultEditor key={editSession} result={form.result} selected={form.selected} players={players} onChange={(result) => setForm({ ...form, result })} />
+          <ResultEditor key={editSession} result={form.result} selected={form.selected} players={editingRoster(players, final ? saved?.result?.composition : undefined)} onChange={(result) => setForm({ ...form, result })} />
           <h3>Forças efetivas</h3><StrengthPanel preview={effectivePreview} teamNames={teamNamesFor(form.result)} />
           {final && <p className="muted">A correção é aplicada somente após finalização válida. O histórico posterior será recalculado.</p>}
           <Button disabled={pending || rescheduling || pendingEntries || (!!form.result.counts && !countsFit(form.result.counts, form.result.score, true))}

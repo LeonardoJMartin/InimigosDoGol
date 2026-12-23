@@ -90,6 +90,9 @@ export function ResultEditor({ result, selected, players, onChange }: { result: 
   const teamNames = teamNamesFor(result);
   const counts = result.counts;
   const unassigned = unassignedResultEntries(result);
+  const availableSides = sides.filter((side) => result.composition[side].mode !== 'hired');
+  const hiredKeeper = (player: number) => sides.some((side) =>
+    result.composition[side].mode === 'hired' && result.composition[side].keeper === player);
   function updateKeeper(index: number, keeper: KeeperAppearance) { onChange({ ...result, keepers: result.keepers.map((k, i) => i === index ? keeper : k) }); }
   function compChange(composition: Composition) {
     const previous = [...result.participants, ...removedParticipants];
@@ -117,7 +120,7 @@ export function ResultEditor({ result, selected, players, onChange }: { result: 
       <strong>{playerName(players.find((p) => p.id === entry.player), entry.player)}</strong>
       {entry.sides.length === 2 && <label>Time de referência<select value={entry.reference} onChange={(e) => onChange({ ...result, participants: result.participants.map((p, i) => i === index ? { ...p, reference: e.target.value as Side } : p) })}>
         {sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}</select></label>}
-      <label>Função predominante<select value={entry.role} onChange={(e) => onChange({ ...result, participants: result.participants.map((p, i) => i === index ? { ...p, role: e.target.value as Participation['role'] } : p) })}>
+      <label>Função predominante<select disabled={hiredKeeper(entry.player) && entry.role === 'keeper'} value={entry.role} onChange={(e) => onChange({ ...result, participants: result.participants.map((p, i) => i === index ? { ...p, role: e.target.value as Participation['role'] } : p) })}>
         <option value="line">Linha / revezamento</option><option value="keeper">Goleiro</option></select></label>
     </div>)}
     <h3>Placar final</h3><div className="score-grid">{sides.map((side) => <label key={side}>Gols - {teamNames[side]}<input type="number" min={0} max={200} value={result.score[side]} onChange={(e) => { const value = Math.max(0, Math.min(200, Math.trunc(Number(e.target.value)))); onChange({ ...result, score: { ...result.score, [side]: value } }); }} /></label>)}</div>
@@ -141,15 +144,17 @@ export function ResultEditor({ result, selected, players, onChange }: { result: 
       </details>}
       <LegacyGoals result={result} players={players} onChange={onChange} />
     </>}
-    <h3>Atuações no gol</h3><p className="muted">Goleiros fixos sem lançamento adicional são considerados integrais. Informe revezamentos ou atuações parciais quando conhecidos.</p>
+    <h3>Atuações no gol</h3><p className="muted">Goleiros de aluguel atuam a partida inteira. Goleiros fixos do grupo sem lançamento adicional também são considerados integrais.</p>
     {unassigned.keepers.length > 0 && <p className="form-error">Ajuste ou remova as atuações no gol incompatíveis com a escalação efetiva antes de finalizar.</p>}
     {result.keepers.map((keeper, index) => <fieldset className="event-card" key={index}><legend>Atuação {index + 1}</legend>
-      <label>Time<select value={keeper.side} onChange={(e) => updateKeeper(index, { ...keeper, side: e.target.value as Side, player: 0 })}>{sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}</select></label>
+      {result.composition[keeper.side].mode === 'hired' ? <p>{teamNames[keeper.side]} · {playerName(players.find((p) => p.id === keeper.player), keeper.player)} · {keeper.full ? 'Atuação integral' : 'Remova a atuação parcial para garantir o jogo integral.'}</p> : <>
+      <label>Time<select value={keeper.side} onChange={(e) => updateKeeper(index, { ...keeper, side: e.target.value as Side, player: 0 })}>{availableSides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}</select></label>
       <PlayerSelect label="Goleiro" value={keeper.player} ids={result.composition[keeper.side].players} players={players} onChange={(id) => updateKeeper(index, { ...keeper, player: id ?? 0 })} />
       <label className="check-label"><input type="checkbox" checked={keeper.full} onChange={(e) => updateKeeper(index, { ...keeper, full: e.target.checked, minutes: e.target.checked ? 60 : null })} />Atuação integral</label>
       <label>Minutos (opcional)<input type="number" min={1} max={60} value={keeper.minutes ?? ''} onChange={(e) => updateKeeper(index, { ...keeper, minutes: Number(e.target.value) || null })} /></label>
+      </>}
       <Button variant="outline" onClick={() => onChange({ ...result, keepers: result.keepers.filter((_, i) => i !== index) })}>Remover atuação</Button>
     </fieldset>)}
-    <Button variant="outline" onClick={() => onChange({ ...result, keepers: [...result.keepers, { player: 0, side: 'A', full: false, minutes: null }] })}>Adicionar atuação no gol</Button>
+    {availableSides.length > 0 && <Button variant="outline" onClick={() => onChange({ ...result, keepers: [...result.keepers, { player: 0, side: availableSides[0]!, full: false, minutes: null }] })}>Adicionar atuação no gol</Button>}
   </div>;
 }

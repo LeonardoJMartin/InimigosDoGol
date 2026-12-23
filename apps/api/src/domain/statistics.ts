@@ -1,5 +1,5 @@
 import type { Match, Outcome, PairStatistics, Player, PublicPlayerSummary, TrophyRanking } from '@idg/shared';
-import { effectiveKeepers, model, opposite } from './rating.js';
+import { effectiveKeepers, keeperMeasurement, model, opposite } from './rating.js';
 
 const divide = (total: number, count: number) => count ? total / count : null;
 const rate = (wins: number, draws: number, games: number) => divide(100 * (3 * wins + draws), 3 * games);
@@ -86,21 +86,18 @@ export function statistics(players: Player[], matches: Match[], season: number |
       if (appearances.some((entry) => entry.full)) keeper.fullGames++;
       else keeper.partialGames++;
       for (const entry of appearances) {
-        const opposingGoals = result.goals.filter((goal) => goal.side === opposite(entry.side));
-        const count = entry.full ? result.score[opposite(entry.side)] : opposingGoals.filter((goal) => goal.concededBy === player.id).length;
-        const minutes = entry.full ? 60 : entry.minutes;
-        const measured = minutes !== null && (entry.full || (result.counts ? result.score[opposite(entry.side)] === 0 : opposingGoals.every((goal) => goal.concededBy !== null)));
+        const { conceded: count, minutes, measuredMinutes } = keeperMeasurement(result, entry);
         keeper.conceded += count;
         if (entry.full) {
           keeper.completeConceded += count;
           if (!count) keeper.cleanSheets++;
         }
-        if (measured) {
-          keeper.measuredMinutes += minutes;
+        if (measuredMinutes !== null) {
+          keeper.measuredMinutes += measuredMinutes;
           progress.measuredGoals += count;
         }
         keeper.history.push({ matchId: match.id, date: match.date, side: entry.side, full: entry.full, minutes,
-          conceded: count, average60: measured ? divide(count * 60, minutes) : null });
+          conceded: count, average60: measuredMinutes === null ? null : divide(count * 60, measuredMinutes) });
       }
     }
     participants.forEach((first, index) => {

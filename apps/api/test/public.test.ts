@@ -170,6 +170,21 @@ it('calcula os 18 troféus, amostras, empates, rodízio e recálculo entre tempo
   expect((await read('2028')).players.find((p) => p.id === 2)?.history[0]?.before).not.toBe(next.ratings.find((r) => r.player === 2)?.before);
 });
 
+it('exclui minutos parciais do contador das médias e do rating mesmo em 0 × 0', async () => {
+  for (const goals of [0, 1]) {
+    const counted: Result = { ...result, keepers: [{ player: 1, side: 'A', full: false, minutes: 30 }],
+      goals: [], counts: [{ player: 6, side: 'B', goals, assists: 0, ownGoals: 0 }], score: { A: 0, B: goals } };
+    const saved = management.saveMatch({ ...input, date: '2027-01-0' + (goals + 1), status: 'finalized', result: counted });
+    expect(saved.ratings.find((r) => r.player === 1)?.keeperMinutes).toBeUndefined();
+    expect(saved.ratings.find((r) => r.player === 5)?.keeperMinutes).toBe(60);
+  }
+  const data = await read();
+  const partial = data.players.find((p) => p.id === 1)!.goalkeeper;
+  expect(partial).toMatchObject({ partialGames: 2, measuredMinutes: 0, average60: null });
+  expect(partial.history.map((entry) => [entry.minutes, entry.average60])).toEqual([[30, null], [30, null]]);
+  expect(data.players.find((p) => p.id === 5)?.goalkeeper).toMatchObject({ measuredMinutes: 120, average60: 0 });
+});
+
 it('registra gols atribuíveis e amostras parciais com duração e atribuição completas', async () => {
   const partial: Result = { ...result, keepers: [{ player: 1, side: 'A', full: false, minutes: 30 }],
     goals: result.goals.map((goal) => goal.side === 'B' ? { ...goal, concededBy: 1 } : goal) };

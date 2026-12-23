@@ -226,7 +226,8 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await visitor.getByRole('link', { name: prefix + '-1', exact: true }).click();
   await expect(visitor.getByRole('heading', { name: prefix + '-1', exact: true })).toBeVisible();
   await visitor.getByText('Como o rating é calculado?', { exact: true }).click();
-  await expect(visitor.getByText('Modelo 1.1.0', { exact: false })).toBeVisible();
+  await expect(visitor.getByText('Modelo 1.2.1', { exact: false })).toBeVisible();
+  await expect(visitor.getByText(/A força específica do goleiro se aproxima/)).toBeVisible();
   await expect(visitor.getByText('50 + 50 × saldo do time ÷ 5', { exact: false })).toBeVisible();
   await expect(visitor.getByRole('heading', { name: 'Histórico de partidas e rating' })).toBeVisible();
   expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

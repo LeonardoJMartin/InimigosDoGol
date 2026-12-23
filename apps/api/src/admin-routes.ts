@@ -31,7 +31,7 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   });
   app.post('/api/admin/preview', (request) => {
     const input = previewSchema.parse(request.body);
-    const { strength, model, validMatches, drawAvailable } = management.preview(input.date, input.composition, input.id, input.effective);
+    const { strength, model, validMatches, drawAvailable } = management.preview(input.date, input.composition, input.id, input.effective, input.keeperRoles);
     return { strength, model, validMatches, drawAvailable };
   });
   app.get('/api/admin/calibration', () => management.calibration());

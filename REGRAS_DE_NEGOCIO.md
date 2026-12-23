@@ -130,11 +130,11 @@ Cada equipe poderá utilizar uma das configurações abaixo.
 
 | Configuração | Descrição |
 |---|---|
-| Goleiro de aluguel | Goleiro contratado que normalmente permanece na posição durante toda a partida. |
+| Goleiro de aluguel | Goleiro contratado que atua integralmente no gol de um único time, sem jogar na linha, ficar na reserva ou participar de revezamento. |
 | Goleiro fixo do grupo | Participante habitual que atuará como goleiro. |
 | Revezamento | Jogadores de linha se alternam na função durante a partida. |
 
-- Os goleiros de aluguel serão cadastrados individualmente e terão histórico de desempenho.
+- Os goleiros de aluguel serão cadastrados individualmente e terão histórico de desempenho. Cada time poderá ter no máximo um goleiro de aluguel. O sorteio e a escalação manual deverão mantê-lo como titular fixo na modalidade de aluguel.
 - Cada equipe terá um único goleiro simultaneamente. Nas modalidades de goleiro fixo, o administrador identificará o jogador responsável, incluído no total de participantes da própria equipe. No revezamento, a função será distribuída pelos participantes de linha e a equipe utilizará uma estimativa de força do gol correspondente à modalidade.
 - O cálculo da força da equipe deverá considerar a contribuição específica do goleiro, incluindo a vantagem esperada de um goleiro de aluguel frente ao revezamento de jogadores de linha.
 - Quando apenas um goleiro de aluguel estiver disponível, o sorteio deverá tentar compensar a vantagem atribuindo maior força coletiva aos jogadores de linha da equipe adversária.

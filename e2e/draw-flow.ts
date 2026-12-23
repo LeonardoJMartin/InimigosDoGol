@@ -35,6 +35,23 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   await page.getByText('Bloquear jogadores em um time', { exact: true }).click();
   const locked = players[0]!;
   await page.locator('details').filter({ hasText: 'Bloquear jogadores em um time' }).getByLabel(locked.name + ' · #' + locked.id).selectOption('A');
+  // Interrompa a primeira resposta para editar o formulário antes da sugestão chegar.
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const started = page.waitForRequest('**/api/admin/draw');
+  await page.route('**/api/admin/draw', async (route) => {
+    const response = await route.fetch();
+    await delayed;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await page.getByRole('button', { name: 'Gerar escalação' }).click();
+  await started;
+  await page.getByLabel('Data local').fill(year + '-02-02');
+  await page.getByLabel('Data local').fill(year + '-02-01');
+  release();
+  await expect(page.getByRole('button', { name: 'Gerar escalação' })).toBeEnabled();
+  await expect(page.getByText('Combinações vistas nesta rodada: 0.', { exact: false })).toBeVisible();
+  await expect(page.locator('.pitch-player')).toHaveCount(0);
   await page.getByRole('button', { name: 'Gerar escalação' }).click();
   await expect(page.getByLabel('planejado - ' + locked.name + ' · #' + locked.id)).toHaveValue('A');
   await expect(page.getByText('5 jogadores · 1 reserva', { exact: true })).toHaveCount(2);
@@ -43,6 +60,8 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   const keeperAssignment = page.getByLabel('planejado - ' + locked.name + ' · #' + locked.id, { exact: true });
   await expect(keeperMode.locator('option')).toHaveText(['Goleiro fixo', 'Goleiro de aluguel', 'Revezamento']);
   await expect(keeperMode).toHaveValue('hired');
+  await expect(keeperMode).toBeDisabled();
+  await expect(keeper).toBeDisabled();
   await keeperAssignment.selectOption('');
   await expect(keeper).toHaveValue('');
   await keeperAssignment.selectOption('A');
@@ -50,8 +69,22 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   const before = await Promise.all(players.map((player) => page.getByLabel('planejado - ' + player.name + ' · #' + player.id).inputValue()));
   await page.getByRole('button', { name: 'Nova combinação' }).click();
   await expect.poll(async () => Promise.all(players.map((player) => page.getByLabel('planejado - ' + player.name + ' · #' + player.id).inputValue()))).not.toEqual(before);
+  await expect(page.getByText('Combinações vistas nesta rodada: 2.', { exact: false })).toBeVisible();
+  const second = await Promise.all(players.map((player) => page.getByLabel('planejado - ' + player.name + ' · #' + player.id).inputValue()));
+  const automatic = page.getByLabel('Distribuir automaticamente os goleiros de aluguel disponíveis');
+  await automatic.uncheck();
+  await page.getByRole('button', { name: 'Salvar preparação', exact: true }).click();
+  await expect(page.getByText('Partida salva. Em preparação.', { exact: true })).toBeVisible();
+  await expect(automatic).not.toBeChecked();
+  await expect(page.getByText('Combinações vistas nesta rodada: 2.', { exact: false })).toBeVisible();
+  await expect(page.locator('details').filter({ hasText: 'Bloquear jogadores em um time' })
+    .getByLabel(locked.name + ' · #' + locked.id)).toHaveValue('A');
+  await page.getByRole('button', { name: 'Nova combinação' }).click();
+  await expect(page.getByText('Combinações vistas nesta rodada: 3.', { exact: false })).toBeVisible();
   await expect(page.getByLabel('planejado - ' + locked.name + ' · #' + locked.id)).toHaveValue('A');
   const assignedSides = await Promise.all(players.map((player) => page.getByLabel('planejado - ' + player.name + ' · #' + player.id).inputValue()));
+  expect(assignedSides).not.toEqual(before);
+  expect(assignedSides).not.toEqual(second);
   const teamA = players.filter((_, index) => assignedSides[index] === 'A');
   const excluded = teamA.find((player) => player.id !== locked.id)!;
   const positions = page.getByText('Indicar posições no time', { exact: true });
@@ -71,6 +104,7 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   }
   await page.getByRole('button', { name: 'Gerar escalação' }).click();
   await expect(positions.locator('..')).not.toHaveAttribute('open', '');
+  await expect(page.getByText('Combinações vistas nesta rodada: 1.', { exact: false })).toBeVisible();
   await excludedRoster.check();
   await page.getByLabel('planejado - ' + excluded.name + ' · #' + excluded.id, { exact: true }).selectOption('A');
   const markers = page.locator('.pitch-team').filter({ has: page.getByRole('heading', { name: 'Time colete', exact: true }) })
@@ -88,7 +122,7 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   await assignment.selectOption(other);
   await expect(assignment).toHaveValue(other);
   await page.getByLabel('planejado - ' + swap.name + ' · #' + swap.id).selectOption(original);
-  await keeperMode.selectOption('fixed');
+  await expect(keeperMode).toBeDisabled();
   await keeperAssignment.selectOption('');
   await expect(keeper).toHaveValue('');
   await keeperAssignment.selectOption('A');
@@ -98,6 +132,11 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   await expect(page.getByText('Partida salva. Confirmada.', { exact: true })).toBeVisible();
   const matches = await (await page.request.get(admin + '/api/admin/matches', { headers })).json() as Match[];
   expect(matches.find((match) => match.date === year + '-02-01' && match.selected.includes(locked.id))?.planned.A)
-    .toMatchObject({ mode: 'fixed', keeper: locked.id });
+    .toMatchObject({ mode: 'hired', keeper: locked.id });
+  await page.getByRole('button', { name: 'Registrar resultado (inclusive retroativo)' }).click();
+  await expect(page.getByLabel('efetivo - ' + locked.name + ' · #' + locked.id).locator('option[value="AB"]')).toHaveCount(0);
+  await expect(page.locator('.participation-row').filter({ hasText: locked.name }).getByLabel('Função predominante')).toBeDisabled();
+  await page.getByRole('button', { name: 'Adicionar atuação no gol' }).click();
+  await expect(page.getByRole('group', { name: 'Atuação 1', exact: true }).getByLabel('Time').locator('option')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }

@@ -10,7 +10,7 @@ const today = config.calibrationTestDate ? () => config.calibrationTestDate! : u
 
 try {
   applyMigrations(database);
-  new Management(database.db, config.approvedCalibrationVersion, today).restoreFutureResultsToDraft();
+  new Management(database.db, config.approvedCalibrationVersion, today).prepareHistory();
 } catch (error) {
   database.sqlite.close();
   throw error;

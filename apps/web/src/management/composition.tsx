@@ -64,7 +64,11 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
   }, [composition]);
 
   function update(side: Side, team: Team) { onChange({ ...composition, [side]: team }); }
+  const hired = new Set(players.filter((player) => player.hired).map((player) => player.id));
+  const conflicts = (id: number, side: Side) => hired.has(id) &&
+    composition[side].players.some((other) => other !== id && hired.has(other));
   function assignments(id: number, values: Side[]) {
+    if (values.some((side) => conflicts(id, side)) || (hired.has(id) && values.length > 1)) return;
     const next = { ...composition };
     for (const side of sides) {
       const team = composition[side];
@@ -83,6 +87,7 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
       const keeper = joining && team.keeper === null && team.mode !== 'rotation' && previous?.keeper === id
         ? id : team.keeper;
       next[side] = { ...team, players, keeper: !joining && keeper === id ? null : keeper,
+        ...(joining && hired.has(id) && { mode: 'hired', keeper: id }),
         ...((team.positions || position) && { positions }) };
     }
     onChange(next);
@@ -106,7 +111,7 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
       const assigned = sides.filter((side) => composition[side].players.includes(id));
       return <label key={id} className="assignment">{playerName(players.find((p) => p.id === id), id)}
         <select aria-label={prefix + ' - ' + playerName(players.find((p) => p.id === id), id)} value={assigned.join('')} onChange={(e) => assignments(id, [...e.target.value] as Side[])}>
-          <option value="">{effective ? 'Ausente / não jogou' : 'Sem time'}</option>{sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}{effective && <option value="AB">Jogou nos dois</option>}
+          <option value="">{effective ? 'Ausente / não jogou' : 'Sem time'}</option>{sides.map((side) => <option key={side} value={side} disabled={conflicts(id, side)}>{teamNames[side]}</option>)}{effective && !hired.has(id) && <option value="AB">Jogou nos dois</option>}
         </select>
       </label>;
     })}</div>
@@ -129,14 +134,17 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
     </details>
     <div className="team-grid">{sides.map((side) => {
       const team = composition[side];
+      const hiredKeeper = team.players.find((id) => hired.has(id));
+      const locked = hiredKeeper !== undefined && team.mode === 'hired' && team.keeper === hiredKeeper;
       return <fieldset key={side} className="team-settings"><legend>Gol - {teamNames[side]}</legend>
-        <label>Modalidade<select value={team.mode} onChange={(e) => {
+        {locked && <p className="muted">O goleiro de aluguel joga a partida inteira no gol, sem revezamento.</p>}
+        <label>Modalidade<select disabled={locked} value={team.mode} onChange={(e) => {
           const mode = e.target.value as Team['mode'];
           update(side, { ...team, mode, keeper: mode === 'rotation' ? null : team.keeper });
         }}>
           {Object.entries(keeperModeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        {team.mode !== 'rotation' && <label>Goleiro<select value={team.keeper ?? ''} onChange={(e) => update(side, { ...team, keeper: Number(e.target.value) || null })}>
+        {team.mode !== 'rotation' && <label>Goleiro<select disabled={locked} value={team.keeper ?? ''} onChange={(e) => update(side, { ...team, keeper: Number(e.target.value) || null })}>
           <option value="">Selecionar</option>{team.players.map((id) => <option key={id} value={id}>{playerName(players.find((p) => p.id === id), id)}</option>)}
         </select></label>}
       </fieldset>;
@@ -162,15 +170,21 @@ export function StrengthPanel({ preview, teamNames = defaultTeamNames }: { previ
   </section>;
 }
 
+export type DrawHistory = { scope: string; keys: number[] };
+
 export function DrawPanel({ form, id, players, preview, onSuggestion }: {
-  form: MatchInput; id?: number; players: Player[]; preview: Preview | null;
-  onSuggestion: (composition: Composition, requested: MatchInput) => void;
+  form: MatchInput & { drawHistory?: DrawHistory }; id?: number; players: Player[]; preview: Preview | null;
+  onSuggestion: (composition: Composition, requested: MatchInput, history: DrawHistory) => void;
 }) {
   const [locks, setLocks] = useState<Record<number, Side | ''>>({});
   const [automaticKeepers, setAutomaticKeepers] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const format = form.planned.format;
+  const scope = JSON.stringify([form.date, format, [...form.selected].sort((a, b) => a - b)]);
+  const seen = form.drawHistory?.scope === scope ? form.drawHistory.keys : [];
+  const currentForm = useRef(form);
+  useLayoutEffect(() => { currentForm.current = form; setError(''); }, [form]);
   const quantityValid = form.selected.length >= format * 2 && form.selected.length <= (format + 2) * 2;
   async function draw(again: boolean) {
     setPending(true); setError('');
@@ -178,25 +192,35 @@ export function DrawPanel({ form, id, players, preview, onSuggestion }: {
       const result = await api<DrawSuggestion>('admin/draw', 'POST', { date: form.date, id, selected: form.selected,
         composition: form.planned, automaticKeepers, locks: form.selected.flatMap((player) =>
           locks[player] ? [{ player, side: locks[player] }] : []),
-        ...(again ? { previous: form.planned } : {}) });
-      onSuggestion(result.composition, form);
-    } catch (failure) { setError(message(failure)); } finally { setPending(false); }
+        ...(again ? { previous: form.planned, seen } : {}) });
+      const keys = new Set(again ? seen : []);
+      if (result.previousKey !== undefined) keys.add(result.previousKey);
+      keys.add(result.key);
+      onSuggestion(result.composition, form, { scope, keys: [...keys] });
+    } catch (failure) { if (currentForm.current === form) setError(message(failure)); } finally { setPending(false); }
   }
   return <section className="form-stack">
     <h3>Sorteio inteligente</h3>
     {!quantityValid && <p className="muted">O formato {format} × {format} exige de {format * 2} a {(format + 2) * 2} participantes.</p>}
     {!preview?.drawAvailable ? <button type="button" className="disabled-draw" disabled>Sorteio inteligente indisponível</button> : <>
-      <label className="check-label"><input type="checkbox" checked={automaticKeepers} onChange={(e) => setAutomaticKeepers(e.target.checked)} />
+      <label className="check-label"><input type="checkbox" disabled={pending} checked={automaticKeepers} onChange={(e) => setAutomaticKeepers(e.target.checked)} />
         Distribuir automaticamente os goleiros de aluguel disponíveis</label>
       <p className="muted">Desmarque para respeitar as modalidades e os goleiros definidos na escalação.</p>
       <details className="info-panel"><summary>Bloquear jogadores em um time</summary>
         <div className="lineup-assignments">{form.selected.map((player) => <label key={player}>{playerName(players.find((p) => p.id === player), player)}
-          <select value={locks[player] ?? ''} onChange={(e) => setLocks({ ...locks, [player]: e.target.value as Side | '' })}>
+          <select disabled={pending} value={locks[player] ?? ''} onChange={(e) => setLocks({ ...locks, [player]: e.target.value as Side | '' })}>
             <option value="">Livre</option>{sides.map((side) => <option key={side} value={side}>{defaultTeamNames[side]}</option>)}
           </select></label>)}</div>
       </details>
       <div className="row"><Button disabled={pending || !quantityValid} onClick={() => void draw(false)}>Gerar escalação</Button>
         <Button variant="outline" disabled={pending || !quantityValid} onClick={() => void draw(true)}>Nova combinação</Button></div>
+      <p className="muted">Combinações vistas nesta rodada: {seen.length}. Use “Nova combinação” para variar os times ou “Gerar escalação” para recomeçar.</p>
+      <details className="info-panel"><summary>Como o sorteio escolhe os times?</summary>
+        <p>Entre as opções ainda disponíveis até {preview.model.drawTolerance?.toLocaleString('pt-BR')} ponto acima da menor diferença,
+          priorizamos a distribuição das posições, depois as duplas menos repetidas e, por fim, a menor diferença.</p>
+        <p>Consideramos os últimos {preview.model.recentGames} jogos finalizados. Começa na reserva quem ficou menos vezes no banco nesse período,
+          com sorteio em caso de empate. O goleiro definido sempre começa em quadra.</p>
+      </details>
     </>}
     {error && <p role="alert" className="form-error">{error}</p>}
   </section>;

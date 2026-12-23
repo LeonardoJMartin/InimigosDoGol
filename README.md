@@ -38,7 +38,21 @@ Quando outra aba salvar ou finalizar a partida, use **Reabrir partida salva** pa
 
 Resultados antigos registrados gol a gol têm um editor de eventos que preserva a assistência e o goleiro associado a cada gol. Nos resultados em preparação desse formato, **Conferir placar ao vivo** exibe os lançamentos recentes para comparação com os eventos. A finalização é permitida a partir da data da partida no horário de Brasília. Para remarcar um jogo com placar ou resultado em preparação, confirme a limpeza dos dados provisórios. Uma correção válida atualiza a evolução cronológica.
 
-O motor vigente é o **1.1.0**. O sorteio inteligente depende de pelo menos dez partidas válidas anteriores à rodada e da aprovação da calibração da versão em uso. Na gestão, consulte o andamento em **Configurações**.
+O motor vigente é o **1.2.1**. O sorteio inteligente depende de pelo menos dez partidas válidas anteriores à rodada e da aprovação da calibração da versão em uso. Na gestão, consulte o andamento em **Configurações**. A aprovação de uma versão anterior não libera esta versão.
+
+**Gerar escalação** inicia uma sequência. **Nova combinação** exclui as divisões já vistas na edição da rodada, inclusive com os lados invertidos ou os reservas em outra ordem. Alterar a data, a lista ou o formato muda o conjunto de opções. Salvar a preparação mantém a sequência, os bloqueios e o modo de distribuição na tela. Esses controles são locais à edição e não são persistidos no banco. Respostas descartadas após uma edição não entram na contagem.
+
+O sorteio respeita bloqueios, goleiros e rodízio. Entre as alternativas até 0,25 ponto acima da menor diferença restante, prefere a melhor distribuição de posições, depois menos repetições de duplas, depois a menor diferença. Os últimos cinco jogos finalizados anteriores à rodada servem de referência para as duplas e o banco. Quem começou menos vezes na reserva tem prioridade para começar no banco, com sorteio no empate. Todos os jogadores de linha continuam com o mesmo peso.
+
+### Rating 1.2.1
+
+O **goleiro de aluguel** é titular fixo durante o jogo inteiro, em um único time. É possível escalar até dois, um por equipe. O cadastro de aluguel determina a modalidade quando o atleta é incluído em um time. Também é possível indicar a modalidade de aluguel na própria partida. O revezamento é exclusivo dos jogadores do grupo.
+
+- A força do time continua em 75% da média da linha e 25% da força do goleiro. O rating individual mantém 60% de resultado, 20% de saldo e 20% de desempenho individual. Na linha, gols e assistências partem de 50 pontos cada e atingem 100 com três ações de cada tipo. Um estreante em empate entre iguais sem participação em gols fica em 50.
+- No gol, a referência por equipe é a média dos jogos anteriores do mesmo formato, com cinco gols por equipe como estimativa inicial de peso equivalente a quatro partidas. Cada ponto de força da linha adversária acima ou abaixo de 50 aumenta ou reduz a expectativa em 1%. Somam-se os gols esperados pelo tempo em cada lado e os sofridos atribuíveis nos mesmos períodos.
+- A nota no gol é limitada a 0–100 e calculada por `50 + 10 × (esperados − sofridos) × 60 / minutos medidos`. Para quem atuou predominantemente no gol, o componente individual se afasta de 50 na proporção dos minutos medidos sobre 60. A força específica usada no sorteio se aproxima da nota à taxa `minutos do jogo / min(600, 240 + minutos acumulados incluindo o jogo)`. O contador só fornece dados individuais para o goleiro integral. Períodos parciais exigem duração e atribuição confiável nos eventos detalhados. Sem medição, o componente individual do goleiro fica em 50 e a força específica não muda.
+- Cada período medido atualiza as estimativas a partir de referências separadas para goleiro fixo do grupo (50) e aluguel (70). A força coletiva do revezamento permanece em 40. O histórico de minutos, inclusive anterior à mudança de função, determina o peso das medições. A média pública por 60 minutos usa os mesmos períodos válidos do rating. Atuações parciais com contador ficam no histórico, sem afetar a média mesmo em jogos sem gols.
+- Ao migrar ou iniciar a API com resultados de outra versão, o sistema recalcula o histórico efetivo em ordem cronológica dentro de uma transação. Preserva os dados e parâmetros das escalações publicadas. Valide uma cópia do banco e a calibração antes da [liberação operacional](./deploy/README.md#7-aprovação-da-calibração).
 
 ## Verificação
 

@@ -28,6 +28,7 @@ export interface Player extends PlayerInput {
   rating: number;
   appearances: number;
   keeperRating: number | null;
+  keeperByMode?: Record<KeeperMode, number>;
   provisional: boolean;
 }
 export interface Team {
@@ -117,6 +118,9 @@ export interface RatingSnapshot {
   appearances: number;
   version: string;
   openingActiveIds?: number[];
+  keeperMinutes?: number;
+  keeperExpectedGoals?: number;
+  keeperByMode?: Record<KeeperMode, number>;
 }
 export interface PublishedLineup { composition: Composition; strength: MatchStrength; version: string; date: string; ratings: Player[]; parameters: RatingModel }
 export interface Match extends MatchInput {
@@ -149,6 +153,12 @@ export interface RatingModel {
   expectationScale: number;
   explanation: string;
   initialAfterCollection?: 'active-consolidated-role-average';
+  lineBaseline?: number;
+  keeperCalibration?: {
+    initialGoals: number; priorMatches: number; opponentAdjustment: number;
+    priorMinutes: number; maxMinutes: number;
+  };
+  drawTolerance?: number;
 }
 export interface Preview {
   strength: MatchStrength;
@@ -165,8 +175,9 @@ export interface DrawRequest {
   locks: { player: number; side: Side }[];
   automaticKeepers: boolean;
   previous?: Composition;
+  seen?: number[];
 }
-export interface DrawSuggestion { composition: Composition; strength: MatchStrength }
+export interface DrawSuggestion { composition: Composition; strength: MatchStrength; key: number; previousKey?: number }
 export interface CalibrationStatus {
   validMatches: number;
   requiredMatches: number;

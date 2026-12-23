@@ -40,12 +40,14 @@ export const matchSchema = z.object({
   selected: ids, planned: compositionSchema, result: resultSchema.nullable(), cancellation: z.string().trim().max(500),
   resetResult: z.boolean().optional(),
 }).strict();
-export const previewSchema = z.object({ date: matchSchema.shape.date, composition: compositionSchema, id: id.optional(), effective: z.boolean().optional() }).strict();
-export const drawSchema = previewSchema.omit({ effective: true }).extend({
+export const previewSchema = z.object({ date: matchSchema.shape.date, composition: compositionSchema, id: id.optional(),
+  effective: z.boolean().optional(), keeperRoles: ids.optional() }).strict();
+export const drawSchema = previewSchema.omit({ effective: true, keeperRoles: true }).extend({
   selected: z.array(id).max(14),
   locks: z.array(z.object({ player: id, side }).strict()).max(14),
   automaticKeepers: z.boolean(),
   previous: compositionSchema.optional(),
+  seen: z.array(z.number().int().min(0).max(0xffffff)).max(100000).optional(),
 }).strict();
 
 export class DomainError extends Error {}
@@ -54,6 +56,30 @@ function require(condition: unknown, message: string): asserts condition {
   if (!condition) throw new DomainError(message);
 }
 const unique = (values: unknown[]) => new Set(values).size === values.length;
+
+// O cadastro atual não muda retroativamente a função em uma partida já encerrada.
+export function hiredIds(players: Map<number, Player>, historical?: Composition) {
+  const hired = new Set([...players.values()].filter((player) => player.hired).map((player) => player.id));
+  if (historical) for (const side of sides) {
+    const team = historical[side];
+    for (const id of team.players) {
+      if (team.mode !== 'hired' || team.keeper !== id) hired.delete(id);
+    }
+  }
+  return hired;
+}
+
+export function validateHiredKeepers(composition: Composition, hired: Set<number>, keeperRoles?: number[]) {
+  for (const side of sides) {
+    const team = composition[side];
+    for (const id of team.players) {
+      if (!hired.has(id) && !(team.mode === 'hired' && team.keeper === id)) continue;
+      require(team.mode === 'hired' && team.keeper === id && !composition[opposite(side)].players.includes(id),
+        'O goleiro de aluguel deve ficar exclusivamente no gol de um time, sem revezamento.');
+      require(!keeperRoles || keeperRoles.includes(id), 'Goleiro de aluguel exige função predominante goleiro.');
+    }
+  }
+}
 
 export function validateComposition(composition: Composition, selected: number[], complete: boolean, effective = false) {
   for (const side of sides) {
@@ -145,6 +171,22 @@ export function validateMatch(input: MatchInput, players: Map<number, Player>, p
   require(input.selected.every((player) => players.has(player)), 'Jogador desconhecido.');
   require(input.selected.every((player) => players.get(player)?.active || previous?.selected.includes(player) || input.status !== 'confirmed'), 'Selecione apenas jogadores ativos.');
   validateComposition(input.planned, input.selected, input.status === 'confirmed');
+  if (input.status !== 'cancelled') {
+    const historical = previous?.status === 'finalized' ? previous : undefined;
+    validateHiredKeepers(input.planned, hiredIds(players, historical?.planned));
+    if (input.result) {
+      const { composition, participants, keepers } = input.result;
+      const hired = hiredIds(players, historical?.result?.composition);
+      validateHiredKeepers(composition, hired, participants.filter((p) => p.role === 'keeper').map((p) => p.player));
+      for (const entry of keepers) {
+        const team = composition[entry.side];
+        if (team.mode === 'hired' || hired.has(entry.player)) {
+          require(team.mode === 'hired' && entry.player === team.keeper && entry.full,
+            'Goleiro de aluguel atua a partida integral, sem revezamento.');
+        }
+      }
+    }
+  }
   if (input.status === 'finalized') {
     require(input.result, 'Registre o resultado antes de finalizar.');
     return { ...input, result: validateResult(input.result, input.selected) };

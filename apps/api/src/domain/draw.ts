@@ -1,5 +1,6 @@
-import type { Composition, DrawRequest, DrawSuggestion, Player, Team } from '@idg/shared';
-import { sides, strength } from './rating.js';
+import { randomInt } from 'node:crypto';
+import type { Composition, DrawRequest, DrawSuggestion, Player, Result, Team } from '@idg/shared';
+import { model, sides, strength } from './rating.js';
 import { DomainError } from './validation.js';
 
 function keeperOptions(ids: number[], configuration: Team, players: Map<number, Player>): Team[] {
@@ -9,11 +10,49 @@ function keeperOptions(ids: number[], configuration: Team, players: Map<number, 
   return candidates.filter((id) => ids.includes(id)).map((keeper) => ({ players: ids, mode: configuration.mode, keeper }));
 }
 
-function teamKey(team: Team) {
-  return JSON.stringify([[...team.players].sort((a, b) => a - b), team.mode, team.keeper]);
+// Chave local à lista ordenada. Os 14 bits da equipe com o menor ID e 5 por goleiro
+// identificam a combinação mesmo se inverterem os lados ou a ordem dos reservas.
+function combinationKey(composition: Composition, ids: number[]) {
+  const { A, B } = composition;
+  const [first, second] = A.players.includes(ids[0]!) ? [A, B] : [B, A];
+  const mask = ids.reduce((value, id, index) => first.players.includes(id) ? value | (1 << index) : value, 0);
+  const keeper = (team: Team) => team.keeper === null ? 0 :
+    ids.indexOf(team.keeper) + 1 + (team.mode === 'hired' ? 14 : 0);
+  return (mask << 10) | (keeper(first) << 5) | keeper(second);
 }
-function combinationKey(composition: Composition) {
-  return [teamKey(composition.A), teamKey(composition.B)].sort().join('|');
+
+function drawHistory(results: Result[]) {
+  const reserves = new Map<number, number>();
+  const pairs: [number, number][] = [];
+  for (const { composition, participants } of results) {
+    for (const side of sides) {
+      const team = composition[side];
+      const line = team.players.filter((id) => id !== team.keeper);
+      const starters = composition.format - Number(team.keeper !== null);
+      const members = participants.filter((p) => p.reference === side);
+      for (const [index, player] of members.entries()) {
+        if (player.sides.length === 1 && line.indexOf(player.player) >= starters) {
+          reserves.set(player.player, (reserves.get(player.player) ?? 0) + 1);
+        }
+        for (const other of members.slice(index + 1)) pairs.push([player.player, other.player]);
+      }
+    }
+  }
+  return { reserves, pairs };
+}
+
+function rotateReserves(team: Team, format: number, history: Map<number, number>): Team {
+  const count = team.players.length - format;
+  if (!count) return team;
+  const candidates = team.players.filter((id) => id !== team.keeper);
+  // Desempate por sorteio para não favorecer a ordem de cadastro.
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [candidates[i], candidates[j]] = [candidates[j]!, candidates[i]!];
+  }
+  candidates.sort((a, b) => (history.get(a) ?? 0) - (history.get(b) ?? 0));
+  const reserves = candidates.slice(0, count);
+  return { ...team, players: [...team.players.filter((id) => !reserves.includes(id)), ...reserves] };
 }
 
 function positionDifference(composition: Composition, players: Map<number, Player>) {
@@ -27,7 +66,7 @@ function positionDifference(composition: Composition, players: Map<number, Playe
     line[1]!.filter((id) => players.get(id)!.positions.includes(position)).length / line[1]!.length), keeperPreferences);
 }
 
-export function suggestDraw(input: DrawRequest, players: Map<number, Player>): DrawSuggestion {
+export function suggestDraw(input: DrawRequest, players: Map<number, Player>, recent: Result[] = []): DrawSuggestion {
   const { selected, locks, composition, automaticKeepers, previous } = input;
   const { format } = composition;
   if (selected.length < format * 2 || selected.length > (format + 2) * 2) {
@@ -41,37 +80,64 @@ export function suggestDraw(input: DrawRequest, players: Map<number, Player>): D
   }
   const automatic = automaticKeepers;
   const hired = selected.filter((id) => players.get(id)!.hired);
-  const options = (ids: number[], team: Team) => automatic
-    ? [{ players: ids, mode: 'rotation', keeper: null } as Team,
-      ...keeperOptions(ids, { ...team, mode: 'hired', keeper: null }, players)]
-    : keeperOptions(ids, team, players);
-  const excluded = previous?.format === format ? combinationKey(previous) : null;
-  let best: DrawSuggestion | undefined;
-  let bestPositions = Infinity;
+  if (hired.length > 2) throw new DomainError('Selecione no máximo dois goleiros de aluguel, um por equipe.');
+  const options = (ids: number[], team: Team): Team[] => {
+    const goalies = hired.filter((id) => ids.includes(id));
+    if (goalies.length > 1) return [];
+    const keeper = goalies[0];
+    if (keeper !== undefined) {
+      if (!automatic && (team.mode !== 'hired' || (team.keeper !== null && team.keeper !== keeper))) return [];
+      return [{ players: ids, mode: 'hired', keeper }];
+    }
+    return automatic ? [{ players: ids, mode: 'rotation', keeper: null }] : keeperOptions(ids, team, players);
+  };
   let valid = false;
   const ids = [...selected].sort((a, b) => a - b);
+  const used = new Set(input.seen);
+  const previousKey = previous?.format === format &&
+    previous.A.players.length + previous.B.players.length === ids.length &&
+    ids.every((id) => previous.A.players.includes(id) || previous.B.players.includes(id)) &&
+    sides.every((side) => previous[side].mode === 'rotation' || previous[side].keeper !== null)
+    ? combinationKey(previous, ids) : undefined;
+  if (previousKey !== undefined) used.add(previousKey);
+  const { pairs, reserves } = drawHistory(recent);
+  const relevant = pairs.filter(([a, b]) => ids.includes(a) && ids.includes(b));
+  const candidates: { composition: Composition; difference: number; key: number; repeats: number }[] = [];
+  let minimum = Infinity;
   // Fourteen participants require at most 16,384 partitions, with balanced sizes pruning most.
   for (let mask = 0; mask < 2 ** ids.length; mask++) {
     const A = ids.filter((_, index) => mask & (1 << index));
     if (Math.abs(2 * A.length - ids.length) > 1) continue;
     if (!locks.every((lock) => A.includes(lock.player) === (lock.side === 'A'))) continue;
     const B = ids.filter((id) => !A.includes(id));
-    for (const a of options(A, composition.A)) for (const b of options(B, composition.B)) {
-      if (automatic && Number(a.mode === 'hired') + Number(b.mode === 'hired') !== Math.min(2, hired.length)) continue;
+    const repeats = relevant.filter(([x, y]) => A.includes(x) === A.includes(y)).length;
+    const optionsB = options(B, composition.B);
+    for (const a of options(A, composition.A)) for (const b of optionsB) {
       const candidate: Composition = { format, A: a, B: b };
       valid = true;
-      if (combinationKey(candidate) === excluded) continue;
-      const measured = strength(candidate, players);
-      const difference = measured.difference!;
-      if (best && difference > best.strength.difference! + 1e-10) continue;
-      const positions = positionDifference(candidate, players);
-      if (!best || difference < best.strength.difference! - 1e-10 || positions < bestPositions - 1e-10) {
-        best = { composition: candidate, strength: measured };
-        bestPositions = positions;
-      }
+      const key = combinationKey(candidate, ids);
+      if (used.has(key)) continue;
+      used.add(key);
+      const difference = strength(candidate, players).difference!;
+      minimum = Math.min(minimum, difference);
+      if (difference <= minimum + model.drawTolerance) candidates.push({ composition: candidate, key, difference, repeats });
     }
   }
-  if (!best) throw new DomainError(valid ? 'Não existe outra combinação válida com estas condições.' :
-    'Os bloqueios ou a configuração dos goleiros impedem times válidos com rodízio equilibrado.');
-  return best;
+  // Fixar a margem no mínimo global evita acumular tolerância a cada comparação.
+  let best: typeof candidates[number] | undefined;
+  let bestPositions = Infinity;
+  for (const candidate of candidates) {
+    if (candidate.difference > minimum + model.drawTolerance) continue;
+    const positions = positionDifference(candidate.composition, players);
+    if (!best || positions < bestPositions - 1e-10 ||
+      (Math.abs(positions - bestPositions) < 1e-10 && (candidate.repeats < best.repeats ||
+        (candidate.repeats === best.repeats && candidate.difference < best.difference - 1e-10)))) {
+      best = candidate;
+      bestPositions = positions;
+    }
+  }
+  if (!best) throw new DomainError(valid ? 'Não existe outra combinação válida com estas condições. Use Gerar escalação para recomeçar.' :
+    'Os bloqueios ou a configuração dos goleiros impedem times válidos com rodízio equilibrado. Cada goleiro de aluguel precisa ser o titular de um time.');
+  const lineup = { format, A: rotateReserves(best.composition.A, format, reserves), B: rotateReserves(best.composition.B, format, reserves) };
+  return { composition: lineup, strength: strength(lineup, players), key: best.key, previousKey };
 }

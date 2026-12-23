@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Composition, MatchInput, PlayerInput, Result } from '@idg/shared';
 import { openDatabase } from '../src/db/client.js';
 import { applyMigrations } from '../src/db/migrations.js';
+import { matches } from '../src/db/schema.js';
 import { Management } from '../src/domain/service.js';
 import { buildApp } from '../src/app.js';
 import { provisionAdmin } from '../src/auth.js';
@@ -31,6 +32,129 @@ describe('Gestão e reprocessamento', () => {
     for (let i = 1; i <= 11; i++) management.savePlayer({ ...player, name: 'Atleta ' + i });
   });
   afterEach(() => database.sqlite.close());
+
+  it('exige goleiro de aluguel integral e exclusivo desde a escalação até o resultado', () => {
+    management.savePlayer({ ...player, hired: true }, 5);
+    const planned = { ...composition, B: team([5, 6, 7, 8]) };
+    expect(() => management.preview('2027-01-05', planned)).toThrow(/aluguel/);
+    expect(() => management.saveMatch({ ...match(undefined, planned), status: 'confirmed' })).toThrow(/aluguel/);
+    expect(() => management.saveMatch({ ...match(), status: 'finalized', result: result(planned) })).toThrow(/aluguel/);
+    const partial = result();
+    partial.keepers.push({ side: 'B', player: 5, full: false, minutes: 30 });
+    expect(() => management.saveMatch({ ...match(), status: 'finalized', result: partial })).toThrow(/integral/);
+    const other = result();
+    other.keepers.push({ side: 'B', player: 6, full: false, minutes: 10 });
+    expect(() => management.saveMatch({ ...match(), status: 'finalized', result: other })).toThrow(/integral/);
+    const saved = management.saveMatch({ ...match(), status: 'finalized', result: result() });
+    expect(saved.effectiveStrength?.B.keeper).toBe(70);
+    expect(saved.result?.keepers).toEqual([{ player: 5, side: 'B', full: true, minutes: 60 }]);
+  });
+
+  it('pondera evidência anterior pela referência da modalidade atual após mudança no cadastro', () => {
+    const rotation = { ...composition, B: team([5, 6, 7, 8]) };
+    const partial: Result = { ...result(rotation), score: { A: 0, B: 0 }, goals: [],
+      keepers: [{ side: 'B', player: 5, full: false, minutes: 1 }] };
+    const first = management.saveMatch({ ...match(undefined, rotation), status: 'finalized', result: partial });
+    const next = '2027-01-12';
+    const fixed = { ...composition, B: team([5, 6, 7, 8], 'fixed', 5) };
+    expect(management.preview(next, fixed).strength.B.keeper).toBeCloseTo(50 + 50 / 241);
+    management.savePlayer({ ...player, hired: true }, 5);
+    const preview = management.preview(next, composition);
+    expect(preview.strength.B.keeper).toBeCloseTo(70 + 30 / 241);
+    const second = management.saveMatch({ ...match(next), status: 'finalized', result: result() });
+    expect(second.effectiveStrength).toEqual(preview.strength);
+    expect(second.ratings.find((r) => r.player === 5)?.keeperBefore).toBe(preview.strength.B.keeper);
+    expect(management.match(first.id).ratings).toEqual(first.ratings);
+    expect(management.preview(first.date, rotation, first.id, true).strength).toEqual(first.effectiveStrength);
+    const corrected = management.saveMatch({ ...match(first.date, rotation), status: 'finalized', result: result(rotation) }, first.id);
+    expect(corrected.result?.score).toEqual({ A: 1, B: 0 });
+    expect(management.match(second.id).ratings.find((r) => r.player === 5)?.keeperBefore).toBe(70);
+    expect(() => management.preview(next, rotation, second.id, true)).toThrow(/aluguel/);
+    expect(() => management.saveMatch({ ...match(next, rotation), status: 'finalized', result: result(rotation) })).toThrow(/aluguel/);
+  });
+
+  it('mantém a linha neutra no 0 × 0 entre iguais e bonifica gols e assistências', () => {
+    const planned = { ...composition, B: team([5, 6, 7, 8]) };
+    const zero = { ...result(planned), score: { A: 0, B: 0 }, goals: [] };
+    const record = { ...match(undefined, planned), status: 'finalized' as const };
+    const saved = management.saveMatch({ ...record, result: zero });
+    expect(saved.ratings.every((r) => r.after === 50)).toBe(true);
+    const goal = result(planned);
+    goal.goals[0]!.assist = 2;
+    const corrected = management.saveMatch({ ...record, result: goal }, saved.id);
+    const rating = (id: number) => corrected.ratings.find((r) => r.player === id)!.after;
+    expect(rating(1)).toBeGreaterThan(rating(3));
+    expect(rating(2)).toBeCloseTo(rating(1));
+  });
+
+  it('pondera cinco minutos no gol e não infere desempenho parcial pelo contador', () => {
+    const partial: Result = { ...result(), keepers: [{ side: 'A', player: 1, full: false, minutes: 1 }] };
+    for (let i = 1; i <= 5; i++) {
+      const saved = management.saveMatch({ ...match('2027-01-0' + i), status: 'finalized', result: partial });
+      const snapshot = saved.ratings.find((r) => r.player === 1)!;
+      expect(snapshot.keeperMinutes).toBe(1);
+      expect(snapshot.keeperAfter).toBeGreaterThan(40);
+      expect(snapshot.keeperAfter).toBeLessThan(42);
+    }
+    const counted = { ...partial, goals: [], counts: [{ side: 'A' as const, player: 1, goals: 1, assists: 0, ownGoals: 0 }] };
+    const saved = management.saveMatch({ ...match('2027-01-06'), status: 'finalized', result: counted });
+    const snapshot = saved.ratings.find((r) => r.player === 1)!;
+    expect(snapshot.keeperAfter).toBe(snapshot.keeperBefore);
+    expect(snapshot.keeperMinutes).toBeUndefined();
+  });
+
+  it('ajusta a referência pelo ataque adversário e pelos jogos anteriores do mesmo formato', () => {
+    const five: Composition = { format: 5, A: team([1, 2, 3, 4, 9]), B: team([5, 6, 7, 8, 10]) };
+    management.saveMatch({ ...match('2027-01-01', five), status: 'finalized',
+      result: { ...result(five), score: { A: 0, B: 0 }, goals: [] } });
+    const first = management.saveMatch({ ...match('2027-01-02'), status: 'finalized', result: result() });
+    const second = management.saveMatch({ ...match('2027-01-03'), status: 'finalized', result: result() });
+    expect(first.ratings.find((r) => r.player === 5)?.keeperExpectedGoals).toBe(5);
+    const attack = second.effectiveStrength!.A.line!;
+    expect(attack).toBeGreaterThan(50);
+    expect(second.ratings.find((r) => r.player === 5)?.keeperExpectedGoals).toBeCloseTo(4.1 * (1 + .01 * (attack - 50)));
+    management.saveMatch({ ...match('2027-01-02'), status: 'cancelled' }, first.id);
+    expect(management.match(second.id).ratings).toEqual(first.ratings);
+  });
+
+  it('preserva uma referência estável após cinco empates por 5 a 5 com goleiro de aluguel', () => {
+    const tied: Result = { ...result(), score: { A: 5, B: 5 }, goals: [], counts: [
+      { player: 1, side: 'A', goals: 5, assists: 0, ownGoals: 0 },
+      { player: 6, side: 'B', goals: 5, assists: 0, ownGoals: 0 },
+    ] };
+    for (let i = 1; i <= 5; i++) {
+      const saved = management.saveMatch({ ...match('2027-01-0' + i), status: 'finalized', result: tied });
+      const keeper = saved.ratings.find((r) => r.player === 5)!;
+      if (i === 1) expect(keeper.keeperAfter).toBe(66);
+      expect(keeper.keeperAfter).toBeGreaterThan(55);
+      expect(keeper.keeperAfter).toBeLessThan(70);
+    }
+  });
+
+  it('exclui o próprio resultado ao prever uma correção para data posterior, inclusive com jogo intermediário', () => {
+    const saved = management.saveMatch({ ...match('2027-01-05'), status: 'finalized', result: result() });
+    management.saveMatch({ ...match('2027-01-08'), status: 'finalized', result: result() });
+    const preview = management.preview('2027-01-10', composition, saved.id, true);
+    expect(preview.validMatches).toBe(1);
+    const corrected = management.saveMatch({ ...match('2027-01-10'), status: 'finalized', result: result() }, saved.id);
+    expect(preview.strength).toEqual(corrected.effectiveStrength);
+    expect(corrected.ratings.every((r) => r.appearances === 2)).toBe(true);
+  });
+
+  it('atualiza o histórico antigo uma vez e mantém as publicações e a aprovação vinculadas à sua versão', () => {
+    const confirmed = management.saveMatch({ ...match(), status: 'confirmed' });
+    const saved = management.saveMatch({ ...match(), status: 'finalized', result: result() }, confirmed.id);
+    const legacy = { ...model, version: '1.1.0' };
+    const published = { ...saved.published!, parameters: legacy, version: legacy.version };
+    database.db.update(matches).set({ model: legacy, published, lastPublished: published, effectiveStrength: null }).run();
+    const service = new Management(database.db, legacy.version, () => '2028-01-01');
+    service.prepareHistory();
+    const updated = service.match(saved.id);
+    expect(updated).toMatchObject({ published, lastPublished: published, model, effectiveStrength: saved.effectiveStrength });
+    expect(service.calibration().approved).toBe(false);
+    service.prepareHistory();
+    expect(service.match(saved.id)).toEqual(updated);
+  });
 
   it('admite preparação insuficiente e valida vagas, duplicatas e goleiros na confirmação', () => {
     const incomplete = match();
@@ -97,7 +221,7 @@ describe('Gestão e reprocessamento', () => {
 
     const legacy = new Management(database.db, undefined, () => future.date).saveMatch(attempted, scheduled.id);
     expect(management.players().find((p) => p.id === 1)?.appearances).toBe(1);
-    management.restoreFutureResultsToDraft();
+    management.prepareHistory();
     expect(management.match(legacy.id)).toMatchObject({ status: 'draft', result: legacy.result, ratings: [], effectiveStrength: null, published: scheduled.published });
     expect(management.players().find((p) => p.id === 1)?.appearances).toBe(0);
   });

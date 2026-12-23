@@ -8,7 +8,7 @@ const database = openDatabase(config.databasePath);
 try {
   applyMigrations(database);
   const today = config.calibrationTestDate ? () => config.calibrationTestDate! : undefined;
-  const restored = new Management(database.db, config.approvedCalibrationVersion, today).restoreFutureResultsToDraft();
+  const restored = new Management(database.db, config.approvedCalibrationVersion, today).prepareHistory();
   if (restored) console.log('Resultados com data futura devolvidos à preparação: ' + restored);
   console.log('Migrações aplicadas.');
 } finally {

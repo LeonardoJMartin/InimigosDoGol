@@ -35,6 +35,65 @@ function input(composition: Composition, date: string, margin = 0) {
 }
 
 describe('Sugestão inteligente', () => {
+  it('percorre as 35 divisões de oito jogadores sem repetir ou espelhar equipes', () => {
+    const draw = request(4, 8);
+    const seen: number[] = [];
+    const teams = new Set<string>();
+    for (let i = 0; i < 35; i++) {
+      const suggestion = suggestDraw({ ...draw, seen }, state);
+      const { A, B } = suggestion.composition;
+      teams.add((A.players.includes(1) ? A : B).players.join(','));
+      seen.push(suggestion.key);
+    }
+    expect(teams.size).toBe(35);
+    expect(() => suggestDraw({ ...draw, seen }, state)).toThrow(/outra combinação/);
+    expect(suggestDraw(draw, state).key).toBe(seen[0]);
+  });
+
+  it('equilibra fixos na margem e preserva a diferença mínima quando a alternativa passa da margem', () => {
+    const draw = request(4, 8);
+    const pick = (delta: number) => {
+      const ratings = [50, 50, 50, 50, 50 + delta, 52, 53, 45 - delta];
+      const players = new Map<number, Player>(athletes.slice(0, 8).map((p, i) =>
+        [p.id, { ...p, rating: ratings[i]!, positions: [i < 2 ? 'fixo' : 'ala'] }]));
+      return suggestDraw(draw, players);
+    };
+    const close = pick(.01);
+    expect(close.strength.difference).toBeCloseTo(.00375);
+    expect(close.composition.A.players.filter((id) => id <= 2)).toHaveLength(1);
+    const far = pick(1);
+    expect(far.strength.difference).toBe(0);
+    expect(far.composition.A.players).toEqual([1, 2, 3, 4]);
+  });
+
+  it('varia as duplas entre partidas equilibradas usando o histórico efetivo', () => {
+    const draw = request(4, 8);
+    const players = new Map<number, Player>(athletes.map((p) => [p.id, { ...p, positions: [], rating: 50 }]));
+    const first = suggestDraw(draw, players);
+    const next = suggestDraw(draw, players, [result(first.composition)]);
+    expect(next.composition.A.players.filter((id) => first.composition.A.players.includes(id))).toHaveLength(2);
+    expect(next.strength.difference).toBe(0);
+  });
+
+  it('alterna reservas sem tirar o goleiro, mudar a força ou criar uma combinação duplicada', () => {
+    const draw = request(5, 14);
+    draw.automaticKeepers = false;
+    draw.composition.A = { ...team(), mode: 'fixed', keeper: 7 };
+    draw.locks = draw.selected.map((player) => ({ player, side: player <= 7 ? 'A' : 'B' }));
+    const first = suggestDraw(draw, state);
+    const next = suggestDraw(draw, state, [result(first.composition)]);
+    for (const side of ['A', 'B'] as const) {
+      const previousReserves = first.composition[side].players.slice(5);
+      const reserves = next.composition[side].players.slice(5);
+      expect(reserves).toHaveLength(2);
+      expect(reserves.some((id) => previousReserves.includes(id) || id === 7)).toBe(false);
+      expect(previousReserves).not.toContain(7);
+    }
+    expect(next.key).toBe(first.key);
+    expect(next.strength).toEqual(first.strength);
+    expect(() => suggestDraw({ ...draw, seen: [first.key] }, state)).toThrow(/outra combinação/);
+  });
+
   for (const format of [4, 5] as const) for (let size = format * 2; size <= (format + 2) * 2; size++) {
     it(`equilibra e finaliza ${size} atletas em ${format} × ${format}, com rodízio e histórico`, () => {
       const draw = request(format, size);
@@ -76,8 +135,17 @@ describe('Sugestão inteligente', () => {
     expect(() => suggestDraw({ ...draw, selected: draw.selected.slice(0, 9) }, players)).toThrow(/exige/);
     expect(() => suggestDraw({ ...draw, locks: draw.selected.slice(0, 7).map((player) => ({ player, side: 'A' })) }, players)).toThrow(/bloqueios/);
     const locks = draw.selected.map((player) => ({ player, side: player <= 6 ? 'A' as const : 'B' as const }));
-    const only = suggestDraw({ ...draw, automaticKeepers: false, locks }, players);
-    expect(() => suggestDraw({ ...draw, automaticKeepers: false, locks, previous: only.composition }, players)).toThrow(/outra combinação/);
+    expect(() => suggestDraw({ ...draw, automaticKeepers: false, locks }, players)).toThrow(/goleiro de aluguel/);
+    const manual = { ...draw, automaticKeepers: false, locks,
+      composition: { ...draw.composition, A: { ...team(), mode: 'hired' as const, keeper: 1 } } };
+    const only = suggestDraw(manual, players);
+    expect(() => suggestDraw({ ...manual, previous: only.composition }, players)).toThrow(/outra combinação/);
+    players.set(2, { ...players.get(2)!, hired: true });
+    expect(() => suggestDraw({ ...draw, locks }, players)).toThrow(/bloqueios/);
+    const both = suggestDraw(draw, players);
+    expect([both.composition.A.keeper, both.composition.B.keeper].sort()).toEqual([1, 2]);
+    players.set(3, { ...players.get(3)!, hired: true });
+    expect(() => suggestDraw(draw, players)).toThrow(/máximo dois/);
   });
 
   it('preserva troca de equipe e contagem única com quatorze participantes', () => {
@@ -130,6 +198,7 @@ describe('Sugestão inteligente', () => {
     const saved = management.saveMatch(input(newComposition, '2027-01-20'));
     expect(saved.ratings.find((rating) => rating.player === newPlayer.id)?.before).toBe(newPlayer.rating);
     management.savePlayer({ ...registration(athletes[0]!), active: false }, 1);
+    expect(management.preview(saved.date, newComposition, saved.id, true).strength).toEqual(saved.effectiveStrength);
     expect(management.saveMatch(input(newComposition, '2027-01-20'), saved.id).ratings).toEqual(saved.ratings);
     const idle = management.savePlayer({ ...registration(athletes[0]!), name: 'Outro convidado sintético' });
     management.savePlayer({ ...registration(idle), active: false }, idle.id);
