@@ -101,7 +101,7 @@ it('publica os nomes personalizados dos times somente após finalizar a partida'
 it('separa domínios, origens e operações mesmo com sessão válida e mantém troféus indisponíveis', async () => {
   const adminHost = new URL(origin).host;
   const publicHost = new URL(publicOrigin).host;
-  await provisionAdmin(database, config, 'qa@example.test', 'test-only-password-2027');
+  await provisionAdmin(database, config, 'qa@example.test', 'test-only-password-2027', 'Administrador');
   const login = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { host: adminHost, origin }, payload: { email: 'qa@example.test', password: 'test-only-password-2027' } });
   expect(login.statusCode).toBe(200);
   const cookies = login.cookies;
@@ -211,7 +211,7 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   const goal = { revision: draft.revision, side: 'A', player: 1, field: 'goals', delta: 1 };
   expect((await app.inject({ method: 'POST', url, headers: adminHeaders, payload: goal })).statusCode).toBe(401);
   expect((await app.inject({ method: 'POST', url, headers: publicHeaders, payload: goal })).statusCode).toBe(403);
-  await provisionAdmin(database, config, 'live@example.test', 'live-test-password-2027');
+  await provisionAdmin(database, config, 'live@example.test', 'live-test-password-2027', 'Administrador');
   const login = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: adminHeaders, payload: { email: 'live@example.test', password: 'live-test-password-2027' } });
   const headers = { ...adminHeaders, cookie: login.cookies.map((c) => c.name + '=' + c.value).join('; ') };
   const change = (payload: object) => app.inject({ method: 'POST', url, headers, payload });

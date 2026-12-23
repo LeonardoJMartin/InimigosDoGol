@@ -19,7 +19,7 @@ export default defineConfig({
       HOST: '127.0.0.1', PORT: String(ports.api), DATABASE_PATH: databasePath,
       ADMIN_ORIGIN: localOrigin(ports.admin), PUBLIC_ORIGIN: localOrigin(ports.public),
       TEST_ADMIN_DEV_PORT: String(ports.adminDev), TEST_PUBLIC_DEV_PORT: String(ports.publicDev),
-      ADMIN_EMAIL: 'qa@example.test', ADMIN_PASSWORD: 'local-e2e-password-2027',
+      ADMIN_NAME: 'Mariana Silva', ADMIN_EMAIL: 'qa@example.test', ADMIN_PASSWORD: 'local-e2e-password-2027',
       BETTER_AUTH_SECRET: 'local-e2e-signing-secret-only-for-tests', CALIBRATION_APPROVED_MODEL_VERSION: '1.1.0',
       NODE_ENV: 'test', CALIBRATION_TEST_DATE: '2030-01-01',
     } },

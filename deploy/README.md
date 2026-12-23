@@ -43,18 +43,19 @@ sudo systemd-analyze verify /etc/systemd/system/inimigos-do-gol*.service /etc/sy
 
 Transfira os três artefatos da mesma execução aprovada. Extraia os ZIPs dos frontends em `web-public/` e `web-admin/` e o TAR da API em `api/`, no diretório `/srv/inimigos-do-gol/releases/<SHA>`. Preserve os links internos do TAR. Os arquivos estáticos e a API devem ser legíveis pelos respectivos processos, com o código protegido contra escrita pelo usuário de serviço.
 
-Em uma primeira implantação, provisione a conta administrativa antes de publicar o Caddy. Em uma sessão root, carregue a configuração protegida e forneça as credenciais iniciais pelo terminal sem gravá-las no histórico do shell. Substitua o caminho da versão pelo SHA escolhido.
+Em uma primeira implantação, provisione a primeira conta administrativa antes de publicar o Caddy e substitua `<SHA>` pela versão escolhida. Para adicionar contas em uma instalação ativa, repita o bloco uma vez por pessoa usando `/srv/inimigos-do-gol/current` no lugar de `/srv/inimigos-do-gol/releases/<SHA>`. Cada conta exige um e-mail distinto. Em uma sessão root, carregue a configuração protegida e forneça as credenciais iniciais pelo terminal sem gravá-las no histórico do shell.
 
 ```sh
 set -a
 source /etc/inimigos-do-gol/api.env
 set +a
+read -r -p 'Nome da pessoa administradora: ' ADMIN_NAME
 read -r -p 'E-mail: ' ADMIN_EMAIL
 read -r -s -p 'Senha de gestão: ' ADMIN_PASSWORD
 echo
-export ADMIN_EMAIL ADMIN_PASSWORD
+export ADMIN_NAME ADMIN_EMAIL ADMIN_PASSWORD
 runuser -u inimigos-do-gol --preserve-environment -- /opt/inimigos-do-gol/node/bin/node /srv/inimigos-do-gol/releases/<SHA>/api/dist/provision-admin.js
-unset ADMIN_EMAIL ADMIN_PASSWORD BETTER_AUTH_SECRET
+unset ADMIN_NAME ADMIN_EMAIL ADMIN_PASSWORD BETTER_AUTH_SECRET
 ```
 
 Execute a ativação pelo script com o SHA da entrega. Ele usa lock exclusivo, para somente a API IDG, cria backup consistente prévio, aplica as migrações, alterna o link da versão e verifica a saúde local. Em caso de falha, preserva os arquivos do estado malsucedido e restaura o banco e a versão anteriores quando existentes.

@@ -63,16 +63,17 @@ runuser -u caddy -- test -r "$base/current/web-admin/index.html"
             exit 1
         fi
         echo 'Crie a conta administrativa operacional. Use uma senha exclusiva com pelo menos 8 caracteres.'
+        read -r -p 'Nome da pessoa administradora: ' ADMIN_NAME
         read -r -p 'E-mail: ' ADMIN_EMAIL
         read -r -s -p 'Senha: ' ADMIN_PASSWORD; echo
         read -r -s -p 'Confirme a senha: ' confirm; echo
-        [[ "$ADMIN_EMAIL" == *@* && "${#ADMIN_PASSWORD}" -ge 8 && "$ADMIN_PASSWORD" == "$confirm" ]] || { echo 'Credenciais invalidas ou diferentes; tente novamente.' >&2; exit 1; }
+        [[ -n "$ADMIN_NAME" && "$ADMIN_EMAIL" == *@* && "${#ADMIN_PASSWORD}" -ge 8 && "$ADMIN_PASSWORD" == "$confirm" ]] || { echo 'Nome ou credenciais invalidos; tente novamente.' >&2; exit 1; }
         unset confirm
-        export ADMIN_EMAIL ADMIN_PASSWORD
+        export ADMIN_NAME ADMIN_EMAIL ADMIN_PASSWORD
         runuser -u "$account" --preserve-environment -- "$node" dist/provision-admin.js
-        unset ADMIN_EMAIL ADMIN_PASSWORD
-    elif [[ "$count" == 1 ]]; then
-        echo 'Conta administrativa ja existente; preservada.'
+        unset ADMIN_NAME ADMIN_EMAIL ADMIN_PASSWORD
+    elif [[ "$count" =~ ^[1-9][0-9]*$ ]]; then
+        echo 'Contas administrativas existentes preservadas.'
     else
         echo 'Quantidade inesperada de administradores; interrompido.' >&2; exit 1
     fi

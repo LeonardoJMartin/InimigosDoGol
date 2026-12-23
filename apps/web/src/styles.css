@@ -55,6 +55,8 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ring); outline-
 .crest-inner { display: grid; justify-items: center; align-content: start; width: 43px; height: 49px; background: var(--forest); clip-path: polygon(0 0, 100% 0, 100% 67%, 50% 100%, 0 67%); padding-top: 5px; }
 .crest-mark { font: 700 22px/1 var(--display); letter-spacing: 0.05em; color: var(--lime); }
 .crest-lines { width: 20px; height: 15px; background: repeating-linear-gradient(90deg, var(--lime) 0 3px, transparent 3px 7px); clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%); }
+.header-details { min-width: 0; display: grid; gap: 0.2rem; text-align: end; }
+.session-greeting { font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
 .season-label { color: var(--lime); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
 .primary-nav { display: flex; gap: 0.4rem; flex-wrap: wrap; border-top: 1px solid #ffffff24; }
 .nav-item { display: inline-flex; align-items: center; gap: 0.48rem; padding: 0.9rem 0.8rem; min-height: 48px; font-size: 0.87rem; font-weight: 600; color: #d0ded4; border-bottom: 3px solid transparent; }

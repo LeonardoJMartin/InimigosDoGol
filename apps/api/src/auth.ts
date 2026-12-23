@@ -20,13 +20,20 @@ export function createAuth(database: ReturnType<typeof openDatabase>, config: Au
   });
 }
 
-export async function provisionAdmin(database: ReturnType<typeof openDatabase>, config: AuthConfig, email: string, password: string) {
-  if (database.db.select().from(schema.administrators).get()) throw new Error('Administrador já configurado.');
+export async function provisionAdmin(database: ReturnType<typeof openDatabase>, config: AuthConfig, email: string, password: string, name: string) {
+  const displayName = name.trim();
+  if (!displayName) throw new Error('Informe o nome da pessoa administradora.');
+  const normalizedEmail = email.trim().toLowerCase();
+  const existing = database.db.select().from(schema.user).where(eq(schema.user.email, normalizedEmail)).get();
+  if (existing) throw new Error('Já existe uma conta com esse e-mail.');
   const auth = createAuth(database, config, true);
-  const existing = database.db.select().from(schema.user).where(eq(schema.user.email, email.toLowerCase())).get();
-  if (existing) throw new Error('Conta já existente sem autorização administrativa.');
-  const response = await auth.api.signUpEmail({ body: { name: 'Administrador', email, password } });
-  database.db.insert(schema.administrators).values({ userId: response.user.id }).run();
+  const { user } = await auth.api.signUpEmail({ body: { name: displayName, email: normalizedEmail, password } });
+  try {
+    database.db.insert(schema.administrators).values({ userId: user.id }).run();
+  } catch (error) {
+    database.db.delete(schema.user).where(eq(schema.user.id, user.id)).run();
+    throw error;
+  }
 }
 
 export function registerAuth(app: FastifyInstance, database: ReturnType<typeof openDatabase>, config: AuthConfig) {

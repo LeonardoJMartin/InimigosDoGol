@@ -22,13 +22,13 @@ Os dois frontends encaminham `/api` à mesma API durante o desenvolvimento. O ba
 
 ## Conta administrativa
 
-A gestão utiliza Better Auth com cadastro público desabilitado. Antes do primeiro acesso, configure no ambiente da API um segredo aleatório estável com pelo menos 32 caracteres (`BETTER_AUTH_SECRET`) e as credenciais iniciais (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, no mínimo 8 caracteres). Execute uma vez:
+A gestão utiliza Better Auth com cadastro público desabilitado. Configure no ambiente da API um segredo aleatório estável com pelo menos 32 caracteres (`BETTER_AUTH_SECRET`) e informe o e-mail e a senha inicial da pessoa (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, no mínimo 8 caracteres). Execute o comando uma vez por conta, usando um e-mail distinto para cada pessoa.
 
 ```sh
 pnpm --filter @idg/api admin:provision
 ```
 
-Após criar a conta, retire as credenciais iniciais do ambiente e preserve o segredo da sessão. Entre pela área de gestão. Em produção, configure `ADMIN_ORIGIN` com a origem HTTPS da gestão; o proxy deverá preservar o cabeçalho Host. O domínio público não tem acesso às rotas administrativas.
+O comando pede o nome da pessoa administradora e usa esse nome na saudação da gestão. Em execução sem terminal interativo, forneça o nome via `ADMIN_NAME`. Após criar a conta, retire as credenciais iniciais do ambiente e preserve o segredo da sessão. Entre pela área de gestão. Em produção, configure `ADMIN_ORIGIN` com a origem HTTPS da gestão. O proxy deverá preservar o cabeçalho Host. O domínio público não tem acesso às rotas administrativas.
 
 O cadastro esportivo é independente da conta de acesso. Fotografias enviadas pela gestão são opcionais e persistidas no banco SQLite (até 350 KB por foto no formulário), incluindo-as no backup consistente do banco. Identificadores de jogadores e partidas são permanentes.
 

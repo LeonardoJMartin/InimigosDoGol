@@ -53,11 +53,14 @@ test('abre as seções públicas no topo pelo menu e pelos atalhos da página in
 
 test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
   await page.goto(adminUrl);
+  const greeting = page.getByRole('banner').getByText('Olá, Mariana Silva!', { exact: true });
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Acesso à gestão');
+  await expect(greeting).toHaveCount(0);
   await page.getByLabel('E-mail').fill('qa@example.test');
   await page.getByLabel('Senha').fill('local-e2e-password-2027');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gestão do futebol');
+  await expect(greeting).toBeVisible();
   await expect(page).toHaveTitle('Gestão | Inimigos do Gol');
   const navigation = page.getByRole('navigation', { name: 'Navegação administrativa' });
   await expect(navigation.getByRole('link', { name: 'Retrospectiva' })).toHaveCount(0);
@@ -65,6 +68,8 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Jogadores');
   await expect(page).toHaveTitle('Jogadores | Gestão | Inimigos do Gol');
   await expect(page.getByRole('main')).toBeFocused();
+  await page.reload();
+  await expect(greeting).toBeVisible();
   await navigation.getByRole('link', { name: 'Troféus' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Troféus');
   await expect(page.getByRole('heading', { name: 'Goleador do Ano' })).toBeVisible();
@@ -103,6 +108,9 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
   const health = await page.request.get(`${adminUrl}/api/health`);
   expect(await health.json()).toEqual({ status: 'ok' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Sair da gestão' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Acesso à gestão');
+  await expect(greeting).toHaveCount(0);
 });
 
 test('os dois pontos de entrada funcionam no servidor de desenvolvimento', async ({ page }) => {

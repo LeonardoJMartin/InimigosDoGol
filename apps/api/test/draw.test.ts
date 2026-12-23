@@ -142,7 +142,7 @@ describe('Sugestão inteligente', () => {
     expect(management.calibration().drawAvailable).toBe(false);
     expect(() => management.draw(draw)).toThrow(/dez partidas/);
     const config = { origin: 'http://127.0.0.1:5174', secret: 'synthetic-test-secret-longer-than-32-chars', trustedOrigins: [] };
-    await provisionAdmin(db, config, 'draw@example.test', 'local-test-password');
+    await provisionAdmin(db, config, 'draw@example.test', 'local-test-password', 'Administrador');
     const app = buildApp(db, false, config, model.version, () => '2027-05-01');
     try {
       const headers = { host: '127.0.0.1:5174', origin: config.origin };

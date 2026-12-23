@@ -20,7 +20,7 @@ it('restaura em ambiente isolado uma cópia consistente do banco em uso, incluin
   const config = { origin: 'http://127.0.0.1:5174', secret: 'test-restore-secret-32-characters', trustedOrigins: [] };
   try {
     applyMigrations(live);
-    await provisionAdmin(live, config, 'backup@example.test', 'backup-password-2027');
+    await provisionAdmin(live, config, 'backup@example.test', 'backup-password-2027', 'Administrador');
     const management = new Management(live.db);
     const player = management.savePlayer({ name: 'Antes do backup', nickname: '', photo: 'data:image/png;base64,AA==', positions: [], active: true, hired: false });
     await backupDatabase(source, copy);
@@ -60,7 +60,7 @@ it('permite baixar e confirmar separadamente o backup externo autenticado, resta
   applyMigrations(database);
   const origin = 'https://gestao.inimigosdogol.com.br';
   const config = { origin, publicOrigins: ['https://inimigosdogol.com.br'], secret: 'manual-backup-test-secret-long-enough', trustedOrigins: [] };
-  await provisionAdmin(database, config, 'backup@example.test', 'manual-backup-password-2027');
+  await provisionAdmin(database, config, 'backup@example.test', 'manual-backup-password-2027', 'Administrador');
   const player = new Management(database.db).savePlayer({ name: 'Atleta salvo', nickname: '', photo: 'data:image/png;base64,AA==', positions: [], active: true, hired: false });
   const app = buildApp(database, false, config);
   const host = new URL(origin).host;

@@ -6,11 +6,12 @@ import { Shell, type NavigationItem } from './shell';
 interface SpaceProps {
   items: NavigationItem[];
   admin?: boolean;
+  userName?: string;
   pages?: Record<string, ReactNode>;
   notice?: ReactNode;
 }
 
-export function SpaceContent({ items, admin = false, pages = {}, notice }: SpaceProps) {
+export function SpaceContent({ items, admin = false, userName, pages = {}, notice }: SpaceProps) {
   const { pathname, hash } = useLocation();
   const navigationType = useNavigationType();
   const previousPath = useRef(pathname);
@@ -29,7 +30,7 @@ export function SpaceContent({ items, admin = false, pages = {}, notice }: Space
     }
   }, [pathname, hash, navigationType, items, admin]);
 
-  return <Shell items={items} admin={admin}>{notice}<Routes>
+  return <Shell items={items} admin={admin} userName={userName}>{notice}<Routes>
     <Route path="/" element={pages['/'] ?? <Home items={items} admin={admin} />} />
     {items.filter((item) => item.path !== '/').map((item) => <Route key={item.path} path={item.path} element={pages[item.path] ?? <FoundationPage item={item} admin={admin} />} />)}
     {pages['/ao-vivo'] && !items.some((item) => item.path === '/ao-vivo') && <Route path="/ao-vivo" element={pages['/ao-vivo']} />}

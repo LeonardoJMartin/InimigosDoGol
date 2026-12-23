@@ -205,7 +205,7 @@ describe('Gestão e reprocessamento', () => {
 describe('Autenticação administrativa', () => {
   it('bloqueia origens e sessões indevidas e permite operação após login controlado', async () => {
     const database = openDatabase(':memory:'); applyMigrations(database);
-    await provisionAdmin(database, config, 'qa@example.test', 'valid-password-for-qa');
+    await provisionAdmin(database, config, 'qa@example.test', 'valid-password-for-qa', 'Administrador');
     const app = buildApp(database, false, config);
     const headers = { host: '127.0.0.1:5174', origin };
     try {

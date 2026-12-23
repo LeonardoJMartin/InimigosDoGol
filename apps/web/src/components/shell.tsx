@@ -14,7 +14,7 @@ export function currentSeason() {
   return Math.max(2027, Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date())));
 }
 
-export function Shell({ items, admin = false, children }: { items: NavigationItem[]; admin?: boolean; children: ReactNode }) {
+export function Shell({ items, admin = false, userName, children }: { items: NavigationItem[]; admin?: boolean; userName?: string; children: ReactNode }) {
   const [search] = useSearchParams();
   const { pathname } = useLocation();
   const annual = pathname === '/trofeus';
@@ -30,7 +30,10 @@ export function Shell({ items, admin = false, children }: { items: NavigationIte
             <Crest />
             <span><span className="brand-name">INIMIGOS <span>DO GOL</span></span><span className="brand-subtitle">{admin ? 'Área de gestão' : 'Futebol Clube'}</span></span>
           </Link>
-          <span className="season-label">{label}</span>
+          <div className="header-details">
+            {admin && <span className="session-greeting">{userName ? `Olá, ${userName}!` : 'Olá!'}</span>}
+            <span className="season-label">{label}</span>
+          </div>
         </div>
         <nav className="content-width primary-nav" aria-label={admin ? 'Navegação administrativa' : 'Navegação pública'}>
           {items.map(({ path, label, icon: Icon }) => (

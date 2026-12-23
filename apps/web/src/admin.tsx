@@ -21,14 +21,16 @@ const items: NavigationItem[] = [
   { label: 'Configurações', path: '/configuracoes', icon: Settings, description: 'Temporadas e visibilidade dos troféus.' },
 ];
 
-function AdminApp() {
+function AdminApp({ userName }: { userName: string }) {
   const live = useLiveMatches(true);
   const navigation = [...items];
   if (live.matches.length) navigation.splice(3, 0, { label: 'Placar ao vivo', path: '/ao-vivo', icon: Activity, description: 'Registrar gols e assistências durante a partida.' });
-  return <Space items={navigation} admin notice={<BackupReminder />} pages={{
+  return <Space items={navigation} admin userName={userName} notice={<BackupReminder />} pages={{
   '/jogadores': <PlayersPage />, '/escalacao': <MatchesPage key="lineup" lineup />, '/partidas': <MatchesPage key="matches" />,
   '/trofeus': <TrophiesPage admin />, '/ao-vivo': <LivePage admin live={live} />,
   '/configuracoes': <div className="form-stack"><SeasonsPage /><TrophyVisibility /><BackupPanel /></div>,
 }} />;
 }
-createRoot(document.getElementById('root')!).render(<StrictMode><Session><BackupProvider><AdminApp /></BackupProvider></Session></StrictMode>);
+createRoot(document.getElementById('root')!).render(
+  <StrictMode><Session>{(user) => <BackupProvider><AdminApp userName={user.name.trim()} /></BackupProvider>}</Session></StrictMode>,
+);
