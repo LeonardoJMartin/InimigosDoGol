@@ -59,8 +59,12 @@ A condição de goleiro de aluguel deve poder ser registrada na escalação de c
 - O administrador deverá poder cadastrar partidas em outras datas caso o grupo excepcionalmente altere o dia do futebol.
 - Cada partida deverá conter data, formato de jogo (5 × 5 ou 4 × 4), participantes, equipes, reservas, configuração dos goleiros, placar e registros individuais.
 - Uma partida poderá estar em preparação, com escalação confirmada, finalizada ou cancelada. A preparação permite registrar dados incompletos. A confirmação divulga a escalação planejada e a finalização registra os dados efetivamente realizados e validados. Somente partidas efetivamente realizadas e finalizadas alimentarão os rankings e ratings de desempenho.
+- A finalização será permitida a partir da data da partida, no horário de Brasília. A escalação de jogos futuros poderá ser preparada e confirmada normalmente.
 - Semanas em que o futebol não ocorrer poderão ser deixadas sem partida ou registradas como canceladas, com motivo opcional (feriado, falta de jogadores, indisponibilidade da quadra ou outro). Uma partida agendada também poderá ser remarcada para outra data.
 - Cancelamentos e semanas sem futebol ficam fora das contagens de participações, resultados, gols, assistências, sequências, ratings, elegibilidade dos troféus e amostra de calibração. Uma remarcação preservará o registro original, passará a pertencer à temporada da nova data e contará somente uma vez, após a realização e finalização da partida.
+- A remarcação de uma partida com placar ao vivo ou resultado em preparação exige confirmação para limpar esses dados antes de usar a nova data.
+- Uma partida remarcada precisa ter a nova data salva antes da finalização. A correção da data de uma partida já finalizada continua disponível.
+- O cancelamento de um registro existente aplica-se à data salva. Uma nova data precisa ser salva antes de cancelar.
 - O site público deverá refletir eventuais cancelamentos ou alterações de datas de partidas cuja escalação já tenha sido divulgada.
 - A escalação confirmada deverá representar a composição planejada. Ao finalizar uma partida, o administrador registrará a composição e o formato efetivos, distinguindo-os da escalação divulgada. Ausências e participantes que ficaram fora de quadra durante toda a partida ficam sem participação esportiva. Se o formato escolhido inicialmente mudar (por exemplo, de 5 × 5 para 4 × 4), o histórico do resultado deverá utilizar o formato efetivo.
 - Será possível lançar retroativamente uma partida realizada, mesmo quando a escalação não tiver sido preparada previamente no sistema.
@@ -173,12 +177,16 @@ O administrador deverá registrar o placar final de cada equipe, contendo númer
 - A seção Placar ao vivo é exibida somente para partidas com escalação confirmada, tanto no site público quanto na gestão. O público consulta os totais, e exclusivamente a gestão autenticada pode incrementá-los ou decrementá-los.
 - Os contadores de gols, assistências e gols contra são persistidos por partida e jogador da escalação, com atualização automática da consulta pública. O placar provisório resulta dos gols registrados, incluindo gols contra.
 - O registro de resultado carrega os contadores e o placar provisório. A composição efetiva pode ser corrigida e os contadores são limitados pelo placar final. A finalização exige a distribuição completa dos gols; assistências são opcionais.
+- Se os contadores mudarem após a abertura do resultado, a gestão deverá recarregar os totais e revisar o lançamento antes de finalizar. O placar provisório permanece disponível durante a revisão.
+- Uma tela aberta antes de uma remarcação ou finalização deverá carregar o estado atualizado da partida antes de gravar. O placar de uma data e o resultado já finalizado ficam protegidos contra envios desatualizados.
 - Goleiros fixos integrais recebem os gols sofridos da equipe automaticamente. Não há campo de goleiro que sofreu cada gol nos novos lançamentos.
 - A finalização válida limpa o contador provisório e oculta a seção quando não houver outra escalação confirmada. O cancelamento também encerra o contador. Os dados finais continuam no histórico e nas estatísticas.
 
 ### 8.4. Correções posteriores
 
 O administrador poderá corrigir escalações, resultados e eventos de partidas já registradas. Após a alteração, o sistema deverá recalcular as estatísticas, as classificações gerais e dos troféus e os ratings afetados, mantendo os dados consistentes com os registros corrigidos.
+
+Partidas registradas gol a gol continuam editáveis por evento. A correção preserva a autoria, a assistência e o goleiro que sofreu cada gol até que o administrador altere o próprio evento.
 
 As correções de partidas finalizadas terão as mesmas validações de uma finalização e só produzirão efeito após serem concluídas com dados consistentes. Será possível corrigir também a data, a situação da partida e o histórico de temporadas encerradas quando a informação original estiver incorreta. O recálculo deverá atualizar as temporadas afetadas e os ratings posteriores, preservando a contagem única de cada partida e os valores válidos durante uma correção pendente.
 

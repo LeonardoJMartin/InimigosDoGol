@@ -1,0 +1,12 @@
+[Unit]
+Description=Inimigos do Gol - ingress IPv4 TCP 80 and 443
+After=netfilter-persistent.service ufw.service
+Before=caddy.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/idg-web-firewall
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

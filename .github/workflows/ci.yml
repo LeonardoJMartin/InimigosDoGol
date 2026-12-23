@@ -20,6 +20,7 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm db:migrate
       - run: pnpm check
+      - run: bash deploy/test/publication-retry.sh
       - name: Empacotar API para Linux x86-64
         run: |
           pnpm --filter @idg/api deploy --prod --legacy --config.hoist=false .artifacts/api
@@ -27,7 +28,7 @@ jobs:
           DATABASE_PATH="$RUNNER_TEMP/idg-artifact.sqlite" node .artifacts/api/dist/db/migrate.js
           DATABASE_PATH="$RUNNER_TEMP/idg-artifact.sqlite" node .artifacts/api/dist/db/backup-cli.js backup "$RUNNER_TEMP/idg-artifact-backup.sqlite"
           node .artifacts/api/dist/db/backup-cli.js verify "$RUNNER_TEMP/idg-artifact-backup.sqlite"
-          bash -n deploy/activate-release.sh
+          for script in deploy/*.sh; do bash -n "$script"; done
           tar -czf .artifacts/api-linux-x64.tar.gz -C .artifacts/api .
       - uses: actions/upload-artifact@v4
         with:

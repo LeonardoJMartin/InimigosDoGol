@@ -12,7 +12,7 @@ import { DetailsToggle } from './details-toggle';
 import { RankingPlace } from './ranking-place';
 import { defaultTeamNames, formatMatchScore, teamNamesFor } from '../lib/team-names';
 import { lineupSummary } from '../lib/lineup-summary';
-import { keeperModeForDisplay, keeperModeLabels } from '../lib/keeper-modes';
+import { keeperModeLabels } from '../lib/keeper-modes';
 
 const sides = ['A', 'B'] as const;
 const statusLabels = { confirmed: 'Escalação confirmada', finalized: 'Finalizada', cancelled: 'Cancelada',
@@ -81,7 +81,7 @@ function Pitch({ composition, data, teamNames = defaultTeamNames }: { compositio
     const team = composition[side];
     const crossed = team.players.filter((id) => composition[side === 'A' ? 'B' : 'A'].players.includes(id));
     const order = [...team.players].sort((a, b) => Number(b === team.keeper) - Number(a === team.keeper));
-    return <section key={side} className="pitch-team"><h3>{teamNames[side]}</h3><p>{keeperModeLabels[keeperModeForDisplay(team.mode)]}</p>
+    return <section key={side} className="pitch-team"><h3>{teamNames[side]}</h3><p>{keeperModeLabels[team.mode]}</p>
       <div className="pitch-markers">{order.map((id, index) => {
         const player = data.players.find((p) => p.id === id);
         const position = id === team.keeper ? 'Goleiro' : crossed.includes(id) ? 'Troca de time' : index >= composition.format ? 'Reserva' :

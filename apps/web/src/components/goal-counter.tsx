@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { Navigate } from 'react-router-dom';
-import type { Composition, CountField, Goal, LiveMatch, PlayerCount, Side, TeamNames } from '@idg/shared';
+import type { Composition, CountField, LiveMatch, PlayerCount, Side, TeamNames } from '@idg/shared';
 import { Card } from './ui/card';
 import { Button } from './ui/button';
 import { api, message } from '../management/api';
@@ -14,14 +14,6 @@ const empty = (side: Side, player: number): PlayerCount => ({ side, player, goal
 export function adjustCount(counts: PlayerCount[], side: Side, player: number, field: CountField, delta: number) {
   const row = counts.find((entry) => entry.side === side && entry.player === player) ?? empty(side, player);
   return [...counts.filter((entry) => entry !== row), { ...row, [field]: row[field] + delta }].filter((row) => row.goals || row.assists || row.ownGoals);
-}
-export function fromGoals(goals: Goal[]): PlayerCount[] {
-  let counts: PlayerCount[] = [];
-  for (const goal of goals) {
-    if (goal.author) counts = adjustCount(counts, goal.own ? opposite(goal.side) : goal.side, goal.author, goal.own ? 'ownGoals' : 'goals', 1);
-    if (goal.assist !== null) counts = adjustCount(counts, goal.side, goal.assist, 'assists', 1);
-  }
-  return counts;
 }
 export function countsFit(counts: PlayerCount[], score: Record<Side, number>, complete: boolean) {
   return counts.every((row) => row.goals >= 0 && row.assists >= 0 && row.ownGoals >= 0) && sides.every((side) => {
@@ -89,11 +81,11 @@ export function useLiveMatches(admin = false) {
     const timer = window.setInterval(refresh, 3000);
     return () => { active = false; window.removeEventListener('focus', refresh); window.removeEventListener('live-updated', refresh); window.clearInterval(timer); };
   }, [path]);
-  async function adjust(id: number, side: Side, player: number, field: CountField, delta: 1 | -1) {
+  async function adjust({ id, revision }: LiveMatch, side: Side, player: number, field: CountField, delta: 1 | -1) {
     if (!admin || changing.current) return;
     changing.current = true; ++sequence.current; setPending(true); setError('');
     try {
-      const match = await api<LiveMatch>('admin/live/' + id, 'POST', { side, player, field, delta });
+      const match = await api<LiveMatch>('admin/live/' + id, 'POST', { revision, side, player, field, delta });
       setMatches((current) => current.map((entry) => entry.id === id ? match : entry));
     } catch (failure) { setError(message(failure)); }
     finally { changing.current = false; setPending(false); }
@@ -109,7 +101,7 @@ export function LivePage({ live, admin = false }: { live: ReturnType<typeof useL
       <h2>{match.date.split('-').reverse().join('/')}</h2>
       <div className="public-score"><span>{defaultTeamNames.A}</span><strong>{countScore(match.counts, 'A')} × {countScore(match.counts, 'B')}</strong><span>{defaultTeamNames.B}</span></div>
       <GoalCounter composition={match.composition} counts={match.counts} players={match.players} pending={live.pending}
-        onAdjust={admin ? (side, player, field, delta) => void live.adjust(match.id, side, player, field, delta) : undefined} />
+        onAdjust={admin ? (side, player, field, delta) => void live.adjust(match, side, player, field, delta) : undefined} />
       <p className="muted">Placar provisório até o registro do resultado final.</p>
     </Card>)}</div></>;
 }

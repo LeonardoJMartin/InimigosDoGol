@@ -65,12 +65,27 @@ sudo systemctl status inimigos-do-gol.service inimigos-do-gol-backup.timer --no-
 sudo journalctl -u inimigos-do-gol.service -n 50 --no-pager
 ```
 
+Para atualizar a VPS já ativa, o auxiliar `deploy/deploy-publication-release.sh` recebe um diretório de preparação `/tmp/idg-publicacao.XXXXXXXX` e o SHA completo da entrega. Nesse diretório, coloque os três ZIPs do CI, `activate-release.sh` e `checksums.txt`, com os hashes SHA-256 dos ZIPs calculados antes da transferência. O auxiliar valida os arquivos, extrai em uma área temporária, testa a migração em uma cópia do banco e só então disponibiliza o diretório definitivo da versão. Uma nova tentativa pode reutilizar a versão preparada com a mesma lista de hashes.
+
+Se o SHA já estiver ativo, a repetição verifica a API, o timer de backup, as rotas pública e administrativa e os serviços do MyFinances. Uma verificação malsucedida encerra o comando com erro.
+
+Após ativar a versão que introduz revisões de partidas, recarregue as abas da gestão abertas antes da atualização. O frontend anterior envia gravações sem a revisão exigida pela API atual.
+
+No Windows, configure o destino com `$env:IDG_SSH_TARGET = 'usuario@servidor'` ou informe o destino quando solicitado. Use um acesso SSH já configurado. Para publicar, informe o SHA da execução aprovada e a pasta dos três ZIPs. O atalho de atualização da home usa o mesmo procedimento para ativar uma versão completa do CI.
+
+```powershell
+.\deploy\publicar.ps1 -Acao Publicar -Versao $sha -Artefatos $pastaDosZips
+```
+
+A mesma ferramenta aceita `Diagnosticar`, `Preparar`, `Firewall` e `HTTPS`. A ação `Preparar` usa a versão já ativa e prepara uma instalação exclusiva do Caddy na VPS compartilhada descrita neste guia. A ação `Firewall` instala o serviço de ingresso IPv4 do IDG para a configuração de iptables da OCI. Execute essa ação somente se a VPS usar a regra de rejeição prevista no script e precisar das duas liberações locais. A ação `HTTPS` inicia ou recarrega o Caddy depois de configurados os domínios e o ingresso.
+
 ## 4. DNS e HTTPS
 
-Configure os registros de origem dos dois domínios para a VPS. Faça cópia protegida da configuração Caddy em uso e acrescente os blocos de `deploy/Caddyfile` por meio de um import ou arquivo dedicado conforme a organização existente. Valide toda a configuração antes do reload gracioso do Caddy.
+Configure os registros dos dois domínios para a VPS e confirme o ingresso TCP nas portas 80 e 443. Em uma VPS nova sem proxy web, instale o Caddy com `sudo apt-get update` e `sudo apt-get install --no-install-recommends caddy`. Instale os blocos de `deploy/Caddyfile` em `/etc/caddy/Caddyfile`. Se já houver um Caddy compartilhado, faça uma cópia da configuração em uso e acrescente os blocos do IDG usando o import ou arquivo dedicado existente. Valide a configuração antes de iniciar o serviço pela primeira vez ou recarregá-lo.
 
 ```sh
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl enable --now caddy
 sudo systemctl reload caddy
 curl -fsS https://inimigosdogol.com.br/api/health
 curl -fsS https://gestao.inimigosdogol.com.br/api/health

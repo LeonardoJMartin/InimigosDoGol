@@ -57,6 +57,7 @@ export const players = sqliteTable('players', {
 export const seasons = sqliteTable('seasons', { year: integer('year').primaryKey() });
 export const matches = sqliteTable('matches', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  revision: integer('revision').notNull().default(0),
   requestKey: text('request_key').unique(),
   date: text('date').notNull(),
   season: integer('season').notNull().references(() => seasons.year),

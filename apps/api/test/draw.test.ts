@@ -48,7 +48,7 @@ describe('Sugestão inteligente', () => {
       const db = openDatabase(':memory:');
       try {
         applyMigrations(db);
-        const management = new Management(db.db);
+        const management = new Management(db.db, undefined, () => '2027-12-31');
         athletes.forEach((player) => management.savePlayer(registration(player)));
         const record = input(suggested.composition, draw.date);
         const confirmed = management.saveMatch({ ...record, status: 'confirmed', result: null });
@@ -84,7 +84,7 @@ describe('Sugestão inteligente', () => {
     const db = openDatabase(':memory:');
     try {
       applyMigrations(db);
-      const management = new Management(db.db);
+      const management = new Management(db.db, undefined, () => '2027-12-31');
       athletes.forEach((player) => management.savePlayer(registration(player)));
       const planned: Composition = { format: 5, A: team([1, 2, 3, 4, 5, 6, 7]), B: team([8, 9, 10, 11, 12, 13, 14]) };
       const record = input(planned, '2027-02-01');

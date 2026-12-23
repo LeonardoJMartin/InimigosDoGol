@@ -120,7 +120,7 @@ O SQLite utilizará um arquivo persistente em disco local, separado dos artefato
 - Utilizar o modo WAL para favorecer consultas durante operações de escrita. [Documentação do SQLite](https://sqlite.org/wal.html).
 - Ativar a integridade referencial, configurar a espera em caso de contenção de escrita e utilizar transações para alterações relacionadas.
 - Versionar o esquema e as migrações gerenciadas pelo Drizzle ORM.
-- Manter fotografias de jogadores, quando utilizadas, em diretório persistente contemplado pela rotina de backup.
+- Armazenar as fotografias enviadas pela gestão no SQLite. Elas são incluídas na cópia consistente do banco.
 
 ### 7.1. Entidades principais
 
@@ -139,9 +139,13 @@ O SQLite utilizará um arquivo persistente em disco local, separado dos artefato
 
 O histórico das partidas, seus contadores individuais finalizados e os eventos detalhados legados será a fonte das estatísticas e classificações. Resultados derivados eventualmente armazenados deverão poder ser recalculados de forma consistente.
 
-A partida possui um contador provisório persistido em SQLite, separado do resultado final. A API pública GET /api/public/live fornece apenas partidas confirmadas e seus jogadores e totais. As rotas administrativas GET /api/admin/live e POST /api/admin/live/:id exigem autorização de gestão; as alterações incrementais são transacionais, limitadas aos jogadores da escalação e validadas no servidor. O frontend consulta os dados a cada três segundos. Na finalização, os totais por equipe e jogador são gravados no resultado e o contador provisório é limpo na mesma transação. O resultado agregado não cria associações artificiais entre autor e assistente; resultados legados continuam aceitos e consultáveis.
+A partida possui um contador provisório persistido em SQLite, separado do resultado final. A API pública `GET /api/public/live` fornece apenas partidas confirmadas e seus jogadores e totais. As rotas administrativas `GET /api/admin/live` e `POST /api/admin/live/:id` exigem autorização de gestão. As alterações incrementais são transacionais, limitadas aos jogadores da escalação e validadas no servidor. O frontend consulta os dados a cada três segundos.
 
-Os cálculos de desempenho deverão utilizar apenas partidas realizadas e finalizadas. O cancelamento ou a remarcação deverão preservar a integridade do histórico e impedir contagens indevidas ou duplicadas. O formato escolhido definirá a quantidade de vagas simultâneas de cada equipe, incluindo o goleiro.
+Ao abrir o resultado, a gestão guarda a data e os totais provisórios lidos. Na mesma transação que grava o resultado e limpa o contador, a API compara os totais lidos com os atuais. Se houver divergência, retorna HTTP 409 e mantém o placar provisório disponível para recarga. Resultados legados continuam no formato detalhado durante a correção, com autoria, assistência e atribuição ao goleiro por evento.
+
+A revisão da partida é incrementada a cada gravação de estado. A gestão envia a revisão exibida ao salvar a partida ou lançar um evento ao vivo. A API rejeita uma revisão desatualizada com HTTP 409. Os lançamentos incrementais mantêm a revisão da partida para permitir operações simultâneas sobre a mesma escalação. A comparação dos totais provisórios protege a finalização quando houver novos lançamentos nessa revisão.
+
+Os cálculos de desempenho utilizam partidas realizadas e finalizadas. O servidor impede a finalização antes da data no fuso `America/Sao_Paulo`. Na atualização, resultados com data futura que já estejam finalizados voltam à preparação com os dados preservados e o rating é recalculado. Remarcações preservam a identidade e a escalação divulgada. Quando há placar ou resultado provisório, a limpeza dos dados da data anterior exige confirmação. O formato escolhido define a quantidade de vagas simultâneas de cada equipe, incluindo o goleiro.
 
 Os registros de jogadores vinculados ao histórico deverão ser preservados quando forem inativados. A modelagem deverá permitir vincular cada gol e assistência à equipe do evento, mesmo quando um atleta jogar por ambos os lados, e utilizar a equipe de referência para estatísticas de resultado, dupla e confronto direto.
 
@@ -205,7 +209,7 @@ Antes da publicação, validar a restauração de backup em ambiente separado e 
 ## 11. Backups e monitoramento
 
 - Realizar backup diário consistente do SQLite utilizando sua API de backup ou comando apropriado de cópia do banco em uso. [Documentação oficial](https://sqlite.org/backup.html).
-- Incluir fotografias e demais arquivos persistentes, caso existam.
+- Incluir as fotografias armazenadas no próprio SQLite.
 - Manter cópias protegidas em local independente da VPS e verificar periodicamente o procedimento de restauração.
 - Realizar backup adicional antes de migrações relevantes.
 - Acompanhar a disponibilidade da aplicação, a memória, o espaço em disco e os registros de erro do serviço.

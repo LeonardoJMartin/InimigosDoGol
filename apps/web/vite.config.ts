@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     root: fromWeb(`./entries/${space}`),
+    publicDir: fromWeb('./public'),
     cacheDir: fromWeb(`./node_modules/.vite/${space}`),
     plugins: [react(), tailwindcss()],
     resolve: { alias: { '@': fromWeb('./src') } },

@@ -1,12 +1,12 @@
 import { DndContext, useDraggable, useDroppable, type DragEndEvent } from '@dnd-kit/core';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Composition, DrawSuggestion, Player, Position, Preview, Side, Team, MatchInput, TeamNames } from '@idg/shared';
 import { playerName } from './players';
 import { api, message } from './api';
 import { Button } from '../components/ui/button';
 import { defaultTeamNames } from '../lib/team-names';
 import { lineupSummary } from '../lib/lineup-summary';
-import { keeperModeForDisplay, keeperModeLabels } from '../lib/keeper-modes';
+import { keeperModeLabels } from '../lib/keeper-modes';
 
 export const sides: Side[] = ['A', 'B'];
 export const freshTeam = (): Team => ({ players: [], mode: 'rotation', keeper: null });
@@ -35,18 +35,55 @@ function PitchSide({ side, composition, players, teamNames }: { side: Side; comp
   </div>;
 }
 
+type RememberedTeam = Pick<Team, 'mode' | 'keeper'> & { order: number[]; positions: NonNullable<Team['positions']> };
+
+function rememberTeam(team: Team, previous?: RememberedTeam): RememberedTeam {
+  const order = [...new Set([...(previous?.order ?? []), ...team.players])];
+  const visible = order.filter((id) => team.players.includes(id));
+  if (!visible.every((id, index) => id === team.players[index])) {
+    // A nova ordem recebida, por exemplo de um sorteio, passa a ser a referência.
+    return { order: team.players, positions: { ...team.positions }, mode: team.mode, keeper: team.keeper };
+  }
+  const positions = { ...previous?.positions };
+  for (const id of team.players) {
+    const position = team.positions?.[id];
+    if (position) positions[id] = position;
+    else delete positions[id];
+  }
+  const absentKeeper = previous?.mode === team.mode && previous.keeper !== null && !team.players.includes(previous.keeper)
+    ? previous.keeper : null;
+  return { order, positions, mode: team.mode, keeper: team.keeper ?? absentKeeper };
+}
+
 export function CompositionEditor({ composition, selected, players, onChange, effective = false, prefix, teamNames = defaultTeamNames }: {
   composition: Composition; selected: number[]; players: Player[]; onChange: (value: Composition) => void; effective?: boolean; prefix: string; teamNames?: TeamNames;
 }) {
+  const remembered = useRef<Partial<Record<Side, RememberedTeam>>>({});
+  useLayoutEffect(() => {
+    for (const side of sides) remembered.current[side] = rememberTeam(composition[side], remembered.current[side]);
+  }, [composition]);
+
   function update(side: Side, team: Team) { onChange({ ...composition, [side]: team }); }
   function assignments(id: number, values: Side[]) {
     const next = { ...composition };
     for (const side of sides) {
       const team = composition[side];
-      const list = team.players.filter((player) => player !== id);
-      if (values.includes(side)) list.push(id);
-      next[side] = { ...team, players: list, keeper: list.includes(team.keeper ?? -1) ? team.keeper : null };
-      if (team.positions) next[side].positions = Object.fromEntries(Object.entries(team.positions).filter(([player]) => list.includes(Number(player))));
+      const joining = values.includes(side);
+      if (team.players.includes(id) === joining) continue;
+      const previous = remembered.current[side];
+      const members = new Set(team.players);
+      if (joining) members.add(id);
+      else members.delete(id);
+      const order = previous?.order.includes(id) ? previous.order : [...team.players, id];
+      const players = order.filter((player) => members.has(player));
+      const position = joining ? previous?.positions[id] : undefined;
+      const positions = { ...team.positions };
+      if (position) positions[id] = position;
+      else delete positions[id];
+      const keeper = joining && team.keeper === null && team.mode !== 'rotation' && previous?.keeper === id
+        ? id : team.keeper;
+      next[side] = { ...team, players, keeper: !joining && keeper === id ? null : keeper,
+        ...((team.positions || position) && { positions }) };
     }
     onChange(next);
   }
@@ -93,14 +130,13 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
     <div className="team-grid">{sides.map((side) => {
       const team = composition[side];
       return <fieldset key={side} className="team-settings"><legend>Gol - {teamNames[side]}</legend>
-        <label>Modalidade<select value={keeperModeForDisplay(team.mode)} onChange={(e) => update(side, { ...team, mode: e.target.value === 'rotation' ? 'rotation' : 'fixed', keeper: null })}>
+        <label>Modalidade<select value={team.mode} onChange={(e) => {
+          const mode = e.target.value as Team['mode'];
+          update(side, { ...team, mode, keeper: mode === 'rotation' ? null : team.keeper });
+        }}>
           {Object.entries(keeperModeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        {team.mode !== 'rotation' && <label>Goleiro<select value={team.keeper ?? ''} onChange={(e) => {
-          const keeper = Number(e.target.value) || null;
-          const mode = players.find((player) => player.id === keeper)?.hired ? 'hired' : 'fixed';
-          update(side, { ...team, mode, keeper });
-        }}>
+        {team.mode !== 'rotation' && <label>Goleiro<select value={team.keeper ?? ''} onChange={(e) => update(side, { ...team, keeper: Number(e.target.value) || null })}>
           <option value="">Selecionar</option>{team.players.map((id) => <option key={id} value={id}>{playerName(players.find((p) => p.id === id), id)}</option>)}
         </select></label>}
       </fieldset>;

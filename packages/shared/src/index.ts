@@ -70,6 +70,7 @@ export interface PlayerCount {
 export type CountField = 'goals' | 'assists' | 'ownGoals';
 export interface LiveMatch {
   id: number;
+  revision: number;
   date: string;
   composition: Composition;
   counts: PlayerCount[];
@@ -82,6 +83,7 @@ export interface Result {
   score: Record<Side, number>;
   goals: Goal[];
   counts?: PlayerCount[];
+  liveSource?: { date: string; counts: PlayerCount[] };
   keepers: KeeperAppearance[];
 }
 export interface MatchInput {
@@ -92,6 +94,7 @@ export interface MatchInput {
   planned: Composition;
   result: Result | null;
   cancellation: string;
+  resetResult?: boolean;
 }
 export interface Strength {
   line: number | null;
@@ -118,6 +121,7 @@ export interface RatingSnapshot {
 export interface PublishedLineup { composition: Composition; strength: MatchStrength; version: string; date: string; ratings: Player[]; parameters: RatingModel }
 export interface Match extends MatchInput {
   id: number;
+  revision: number;
   season: number;
   liveCounts?: PlayerCount[];
   published: PublishedLineup | null;

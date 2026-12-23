@@ -1,9 +1,9 @@
 import { asc, eq } from 'drizzle-orm';
-import type { CalibrationStatus, Composition, DrawRequest, Match, MatchInput, LiveMatch, CountField, Side, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
+import type { CalibrationStatus, Composition, DrawRequest, Match, MatchInput, LiveMatch, CountField, PlayerCount, Side, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
 import { matches, matchPlayers, players, ratingHistory, seasons, settings } from '../db/schema.js';
 import { evaluate, model, strength } from './rating.js';
-import { DomainError, countedScore, validateCounts, validateComposition, validateMatch } from './validation.js';
+import { DomainError, MatchConflict, countedScore, validateCounts, validateComposition, validateMatch } from './validation.js';
 import { suggestDraw } from './draw.js';
 
 type Database = ReturnType<typeof openDatabase>['db'];
@@ -33,12 +33,29 @@ function withOpeningRatings(state: Map<number, Player>, opening: Record<Role, nu
     ? { ...player, rating: opening[role(id)] } : player]));
 }
 
+function sameCounts(expected: PlayerCount[], current: PlayerCount[]) {
+  return expected.length === current.length && current.every((count) => {
+    const row = expected.find((entry) => entry.side === count.side && entry.player === count.player);
+    return row?.goals === count.goals && row.assists === count.assists && row.ownGoals === count.ownGoals;
+  });
+}
+
 export class Management {
   constructor(private db: Database, private approvedCalibrationVersion?: string,
-    private calibrationDate = () => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date())) {}
+    private today = () => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date())) {}
+
+  restoreFutureResultsToDraft() {
+    return this.db.transaction(() => {
+      const today = this.today();
+      const premature = this.ordered().filter((match) => match.status === 'finalized' && match.date > today);
+      for (const match of premature) this.db.update(matches).set({ status: 'draft', revision: match.revision + 1 }).where(eq(matches.id, match.id)).run();
+      if (premature.length) this.replay(undefined, true);
+      return premature.length;
+    });
+  }
 
   calibration(): CalibrationStatus {
-    const date = this.calibrationDate();
+    const date = this.today();
     const finalized = this.ordered().filter((match) => match.status === 'finalized' && match.result && match.date <= date);
     const approved = this.approvedCalibrationVersion === model.version;
     const sample = finalized.map((match) => {
@@ -99,14 +116,15 @@ export class Management {
   liveMatches(): LiveMatch[] {
     const roster = this.players();
     return this.ordered().filter((row) => row.status === 'confirmed').map((row) => ({
-      id: row.id, date: row.date, composition: row.planned, counts: row.liveCounts,
+      id: row.id, revision: row.revision, date: row.date, composition: row.planned, counts: row.liveCounts,
       players: roster.filter((p) => row.planned.A.players.includes(p.id) || row.planned.B.players.includes(p.id))
         .map(({ id, name, nickname }) => ({ id, name, nickname })),
     }));
   }
-  changeLiveCount(id: number, change: { side: Side; player: number; field: CountField; delta: 1 | -1 }) {
+  changeLiveCount(id: number, change: { revision: number; side: Side; player: number; field: CountField; delta: 1 | -1 }) {
     return this.db.transaction(() => {
       const match = this.match(id);
+      if (match.revision !== change.revision) throw new MatchConflict('A partida foi alterada. Confira o placar atualizado antes de lançar novamente.');
       if (match.status !== 'confirmed') throw new DomainError('O contador está disponível apenas para escalações confirmadas.');
       const counts = structuredClone(match.liveCounts ?? []);
       let row = counts.find((row) => row.side === change.side && row.player === change.player);
@@ -201,22 +219,61 @@ export class Management {
       drawAvailable: validMatches >= model.calibrationGames && calibration.drawAvailable, players: [...seeded.values()] };
   }
 
-  saveMatch(input: MatchInput, id?: number) {
+  saveMatch(input: MatchInput, id?: number, expectedRevision?: number) {
     return this.db.transaction(() => {
       if (id === undefined && input.requestKey) {
         const existing = this.db.select().from(matches).where(eq(matches.requestKey, input.requestKey)).get();
         if (existing) return this.detail(existing);
       }
       const previous = id === undefined ? undefined : this.match(id);
+      if (expectedRevision !== undefined && previous?.revision !== expectedRevision) {
+        throw new MatchConflict('A partida foi alterada em outra tela. Reabra a partida salva antes de tentar novamente.');
+      }
       if (previous?.status === 'finalized' && !['finalized', 'cancelled'].includes(input.status)) {
         throw new DomainError('Conclua a correção ou cancele a partida finalizada.');
       }
-      const normalized = validateMatch(input, new Map(this.players().map((player) => [player.id, player])), previous);
+      const dateChanged = previous !== undefined && previous.date !== input.date;
+      if (dateChanged && input.status === 'cancelled') {
+        throw new MatchConflict('Cancele a partida na data salva ou salve a nova data antes de cancelá-la.');
+      }
+      const rescheduled = dateChanged && (input.status === 'draft' || input.status === 'confirmed');
+      const currentCounts = previous?.liveCounts ?? [];
+      const { resetResult, ...matchInput } = input;
+      if (rescheduled && (currentCounts.length || previous.result || input.result)) {
+        if (!resetResult) throw new MatchConflict('Confirme a limpeza do placar ao vivo e do resultado em preparação para remarcar.');
+        matchInput.result = null;
+      }
+      if (input.status === 'finalized') {
+        if (input.date > this.today()) throw new DomainError('Só é possível finalizar uma partida na data do jogo ou depois.');
+        if (dateChanged && previous?.status !== 'finalized') {
+          throw new MatchConflict('Salve a nova data antes de finalizar a partida.');
+        }
+        const source = input.result?.liveSource;
+        if (source && previous?.status === 'finalized') {
+          throw new MatchConflict('O resultado já foi finalizado. Reabra a partida salva antes de corrigi-lo.');
+        }
+        if (previous?.status !== 'finalized' && !sameCounts(source?.counts ?? [], currentCounts)) {
+          throw new MatchConflict('O placar ao vivo mudou. Recarregue o placar no formulário e revise o resultado antes de finalizar.');
+        }
+        if (source && source.date !== previous?.date) {
+          throw new MatchConflict('O placar ao vivo pertence a outra data. Reabra a partida ou salve a remarcação antes de finalizar.');
+        }
+        if (matchInput.result?.liveSource) {
+          matchInput.result = { ...matchInput.result };
+          delete matchInput.result.liveSource;
+        }
+      }
+      if (!rescheduled && input.status !== 'cancelled' && previous?.result?.goals.length &&
+          (!matchInput.result || matchInput.result.counts !== undefined)) {
+        throw new MatchConflict('Edite os eventos deste resultado para preservar o histórico detalhado.');
+      }
+      const normalized = validateMatch(matchInput, new Map(this.players().map((player) => [player.id, player])), previous);
       const season = Number(normalized.date.slice(0, 4));
       this.db.insert(seasons).values({ year: season }).onConflictDoNothing().run();
-      const liveCounts = ['confirmed', 'draft'].includes(normalized.status) ? previous?.liveCounts ?? [] : [];
+      const liveCounts = !rescheduled && ['confirmed', 'draft'].includes(normalized.status) ? currentCounts : [];
       if (normalized.status === 'confirmed' && liveCounts.length) validateCounts(liveCounts, normalized.planned, { A: countedScore(liveCounts, 'A'), B: countedScore(liveCounts, 'B') });
-      const values = { ...normalized, liveCounts, requestKey: previous?.requestKey ?? normalized.requestKey, season };
+      const revision = previous ? previous.revision + 1 : 0;
+      const values = { ...normalized, revision, liveCounts, requestKey: previous?.requestKey ?? normalized.requestKey, season };
       const saved = id === undefined ? this.db.insert(matches).values(values).returning().get() :
         this.db.update(matches).set(values).where(eq(matches.id, id)).returning().get()!;
       this.db.delete(matchPlayers).where(eq(matchPlayers.matchId, saved.id)).run();

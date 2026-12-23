@@ -1,49 +1,109 @@
-import type { Composition, PlayerCount, KeeperAppearance, Participation, Player, Result, Side } from '@idg/shared';
+import { useState } from 'react';
+import type { Composition, Goal, Match, KeeperAppearance, Participation, Player, Result, Side } from '@idg/shared';
 import { Button } from '../components/ui/button';
 import { CompositionEditor, sides } from './composition';
 import { playerName } from './players';
 import { defaultTeamNames, teamNamesFor } from '../lib/team-names';
-import { adjustCount, countScore, countsFit, fromGoals, GoalCounter } from '../components/goal-counter';
+import { adjustCount, countScore, countsFit, GoalCounter } from '../components/goal-counter';
 
-function membership(composition: Composition, old: Participation[]): Participation[] {
+function membership(composition: Composition, old: Participation[], references: Partial<Record<number, Side>> = {}): Participation[] {
   return [...new Set([...composition.A.players, ...composition.B.players])].map((player) => {
     const assigned = sides.filter((side) => composition[side].players.includes(player));
     const previous = old.find((p) => p.player === player);
+    const reference = references[player] ?? previous?.reference;
     const fixed = assigned.some((side) => composition[side].mode !== 'rotation' && composition[side].keeper === player);
-    return { player, sides: assigned, reference: previous && assigned.includes(previous.reference) ? previous.reference : assigned[0]!,
+    return { player, sides: assigned, reference: reference && assigned.includes(reference) ? reference : assigned[0]!,
       role: fixed ? 'keeper' : previous?.role ?? 'line' };
   });
 }
-export function initialResult(composition: Composition, counts: PlayerCount[] = []): Result {
-  return { teamNames: { ...defaultTeamNames }, composition: structuredClone(composition), participants: membership(composition, []), score: { A: countScore(counts, 'A'), B: countScore(counts, 'B') }, goals: [], counts, keepers: [] };
+export function initialResult(composition: Composition): Result {
+  return { teamNames: { ...defaultTeamNames }, composition: structuredClone(composition), participants: membership(composition, []),
+    score: { A: 0, B: 0 }, goals: [], counts: [], keepers: [] };
+}
+
+export function importLiveResult(result: Result, match: Match): Result {
+  const counts = match.liveCounts ?? [];
+  const liveSource = { date: match.date, counts };
+  if (!result.counts) return { ...result, liveSource };
+  return { ...result, score: { A: countScore(counts, 'A'), B: countScore(counts, 'B') }, counts, liveSource };
 }
 const opposite = (side: Side): Side => side === 'A' ? 'B' : 'A';
 
-function PlayerSelect({ label, value, ids, players, onChange }: { label: string; value: number | null; ids: number[]; players: Player[]; onChange: (id: number | null) => void }) {
+export function unassignedResultEntries({ composition, counts, keepers }: Result) {
+  return {
+    counts: counts?.filter((row) => !composition[row.side].players.includes(row.player)) ?? [],
+    keepers: keepers.filter((entry) => {
+      const team = composition[entry.side];
+      return !team.players.includes(entry.player) || (entry.full && (team.mode === 'rotation' || team.keeper !== entry.player));
+    }),
+  };
+}
+
+function PlayerSelect({ label, value, ids, players, onChange, emptyLabel = 'Selecionar' }: {
+  label: string; value: number | null; ids: number[]; players: Player[]; onChange: (id: number | null) => void; emptyLabel?: string;
+}) {
   return <label>{label}<select aria-label={label} value={value || ''} onChange={(event) => onChange(Number(event.target.value) || null)}>
-    <option value="">Selecionar</option>
+    <option value="">{emptyLabel}</option>
+    {!!value && !ids.includes(value) && <option value={value}>{playerName(players.find((p) => p.id === value), value)} (fora da escalação)</option>}
     {ids.map((id) => <option key={id} value={id}>{playerName(players.find((p) => p.id === id), id)}</option>)}
   </select></label>;
 }
-export function ResultEditor({ result, selected, players, onChange }: { result: Result; selected: number[]; players: Player[]; onChange: (result: Result) => void }) {
+
+function LegacyGoals({ result, players, onChange }: { result: Result; players: Player[]; onChange: (result: Result) => void }) {
   const teamNames = teamNamesFor(result);
-  const counts = result.counts ?? fromGoals(result.goals);
+  function update(index: number, goal: Goal) {
+    onChange({ ...result, goals: result.goals.map((entry, i) => i === index ? goal : entry) });
+  }
+  return <>
+    <p className="muted">Edite cada evento para preservar a autoria, a assistência e o goleiro que sofreu o gol.</p>
+    {result.goals.map((goal, index) => {
+      const team = result.composition[goal.own ? opposite(goal.side) : goal.side];
+      const defendingSide = opposite(goal.side);
+      const keeper = result.composition[defendingSide].keeper;
+      const keepers = [...new Set([...result.keepers.filter((entry) => entry.side === defendingSide).map((entry) => entry.player),
+        ...(keeper === null ? [] : [keeper])])].filter((id) => id > 0);
+      return <fieldset className="event-card" key={index}><legend>Gol {index + 1}</legend>
+        <label>Time beneficiado<select value={goal.side} onChange={(e) => update(index, { ...goal, side: e.target.value as Side })}>
+          {sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}
+        </select></label>
+        <label className="check-label"><input type="checkbox" checked={goal.own} onChange={(e) => update(index, {
+          ...goal, own: e.target.checked, assist: e.target.checked ? null : goal.assist,
+        })} />Gol contra</label>
+        <PlayerSelect label="Autor do gol" value={goal.author} ids={team.players} players={players}
+          onChange={(author) => update(index, { ...goal, author: author ?? 0 })} />
+        {!goal.own && <PlayerSelect label="Assistência" emptyLabel="Sem assistência" value={goal.assist} players={players}
+          ids={team.players.filter((id) => id !== goal.author)} onChange={(assist) => update(index, { ...goal, assist })} />}
+        <PlayerSelect label="Goleiro que sofreu o gol" emptyLabel="Não informado" value={goal.concededBy}
+          ids={keepers} players={players} onChange={(concededBy) => update(index, { ...goal, concededBy })} />
+        <Button variant="outline" onClick={() => onChange({ ...result, goals: result.goals.filter((_, i) => i !== index) })}>Remover gol</Button>
+      </fieldset>;
+    })}
+    <Button variant="outline" onClick={() => onChange({ ...result, goals: [...result.goals, {
+      side: 'A', author: 0, assist: null, own: false, concededBy: null,
+    }] })}>Adicionar gol</Button>
+  </>;
+}
+
+export function ResultEditor({ result, selected, players, onChange }: { result: Result; selected: number[]; players: Player[]; onChange: (result: Result) => void }) {
+  const [removedParticipants, setRemovedParticipants] = useState<Participation[]>([]);
+  const [references, setReferences] = useState<Partial<Record<number, Side>>>({});
+  const teamNames = teamNamesFor(result);
+  const counts = result.counts;
+  const unassigned = unassignedResultEntries(result);
   function updateKeeper(index: number, keeper: KeeperAppearance) { onChange({ ...result, keepers: result.keepers.map((k, i) => i === index ? keeper : k) }); }
   function compChange(composition: Composition) {
-    const keepers = result.keepers.filter((keeper) => composition[keeper.side].players.includes(keeper.player) &&
-      (!keeper.full || (composition[keeper.side].mode !== 'rotation' && composition[keeper.side].keeper === keeper.player)));
-    const participants = membership(composition, result.participants).map((entry) => ({
+    const previous = [...result.participants, ...removedParticipants];
+    const choices = { ...references };
+    for (const participant of result.participants) {
+      if (participant.sides.length === 2) choices[participant.player] = participant.reference;
+    }
+    const participants = membership(composition, previous, choices).map((entry) => ({
       ...entry, role: entry.role === 'keeper' && !entry.sides.some((side) => composition[side].keeper === entry.player) &&
-        !keepers.some((keeper) => keeper.player === entry.player) ? 'line' as const : entry.role,
+        !result.keepers.some((keeper) => keeper.player === entry.player) ? 'line' as const : entry.role,
     }));
-    const goals = result.goals.map((goal) => ({
-      ...goal,
-      concededBy: goal.concededBy !== null && (composition[opposite(goal.side)].keeper === goal.concededBy ||
-        keepers.some((keeper) => keeper.side === opposite(goal.side) && keeper.player === goal.concededBy)) ? goal.concededBy : null,
-    }));
-    const filtered = counts.filter((row) => composition[row.side].players.includes(row.player));
-    const changed = filtered.length !== counts.length;
-    onChange({ ...result, composition, participants, keepers, goals: changed ? [] : goals, ...(result.counts || changed ? { counts: filtered } : {}) });
+    setRemovedParticipants(previous.filter((entry) => !participants.some((participant) => participant.player === entry.player)));
+    setReferences(choices);
+    onChange({ ...result, composition, participants });
   }
   return <div className="form-stack">
     <h3>Nomes dos times</h3>
@@ -62,11 +122,27 @@ export function ResultEditor({ result, selected, players, onChange }: { result: 
     </div>)}
     <h3>Placar final</h3><div className="score-grid">{sides.map((side) => <label key={side}>Gols - {teamNames[side]}<input type="number" min={0} max={200} value={result.score[side]} onChange={(e) => { const value = Math.max(0, Math.min(200, Math.trunc(Number(e.target.value)))); onChange({ ...result, score: { ...result.score, [side]: value } }); }} /></label>)}</div>
     <h3>Gols e assistências</h3>
-    <p className="muted">Distribua os gols conforme o placar final. Assistências são opcionais; gols contra contam para a equipe adversária.</p>
-    <GoalCounter composition={result.composition} counts={counts} players={players} names={teamNames} score={result.score}
-      onAdjust={(side, player, field, delta) => onChange({ ...result, goals: [], counts: adjustCount(counts, side, player, field, delta) })} />
-    {!countsFit(counts, result.score, true) && <p className="form-error">Ajuste os contadores para corresponder ao placar e às assistências válidas antes de finalizar.</p>}
+    {counts ? <>
+      <p className="muted">Distribua os gols conforme o placar final. Assistências são opcionais e gols contra contam para a equipe adversária.</p>
+      <GoalCounter composition={result.composition} counts={counts.filter((row) => !unassigned.counts.includes(row))} players={players} names={teamNames} score={result.score}
+        onAdjust={(side, player, field, delta) => onChange({ ...result, counts: adjustCount(counts, side, player, field, delta) })} />
+      {unassigned.counts.length > 0 && <fieldset className="event-card"><legend>Contadores fora da escalação</legend>
+        <p className="form-error">Recoloque o jogador no time indicado ou remova seus contadores antes de finalizar.</p>
+        {unassigned.counts.map((row) => <div className="row" key={row.side + ':' + row.player}>
+          <p>{playerName(players.find((p) => p.id === row.player), row.player)} · {teamNames[row.side]} · {row.goals} gol(s) · {row.assists} assistência(s) · {row.ownGoals} gol(s) contra</p>
+          <Button variant="outline" onClick={() => onChange({ ...result, counts: counts.filter((entry) => entry !== row) })}>Remover contadores</Button>
+        </div>)}
+      </fieldset>}
+      {!countsFit(counts, result.score, true) && <p className="form-error">Ajuste os contadores para corresponder ao placar e às assistências válidas antes de finalizar.</p>}
+    </> : <>
+      {!!result.liveSource?.counts.length && <details className="info-panel" open>
+        <summary>Placar ao vivo consultado</summary>
+        <GoalCounter composition={result.composition} counts={result.liveSource.counts} players={players} names={teamNames} />
+      </details>}
+      <LegacyGoals result={result} players={players} onChange={onChange} />
+    </>}
     <h3>Atuações no gol</h3><p className="muted">Goleiros fixos sem lançamento adicional são considerados integrais. Informe revezamentos ou atuações parciais quando conhecidos.</p>
+    {unassigned.keepers.length > 0 && <p className="form-error">Ajuste ou remova as atuações no gol incompatíveis com a escalação efetiva antes de finalizar.</p>}
     {result.keepers.map((keeper, index) => <fieldset className="event-card" key={index}><legend>Atuação {index + 1}</legend>
       <label>Time<select value={keeper.side} onChange={(e) => updateKeeper(index, { ...keeper, side: e.target.value as Side, player: 0 })}>{sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}</select></label>
       <PlayerSelect label="Goleiro" value={keeper.player} ids={result.composition[keeper.side].players} players={players} onChange={(id) => updateKeeper(index, { ...keeper, player: id ?? 0 })} />

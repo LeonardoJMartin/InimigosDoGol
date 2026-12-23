@@ -11,13 +11,17 @@ const team = z.object({ players: ids, mode: z.enum(['hired', 'fixed', 'rotation'
 export const compositionSchema = z.object({ format: z.union([z.literal(4), z.literal(5)]), A: team, B: team }).strict();
 const count = z.number().int().min(0).max(200);
 const countsSchema = z.array(z.object({ side, player: id, goals: count, assists: count, ownGoals: count }).strict()).max(200);
-export const countChangeSchema = z.object({ side, player: id, field: z.enum(['goals', 'assists', 'ownGoals']), delta: z.union([z.literal(1), z.literal(-1)]) }).strict();
+const matchDate = z.iso.date().refine((value) => Number(value.slice(0, 4)) >= 2027, 'A temporada inicial é 2027.');
+export const matchRevision = z.number().int().nonnegative();
+export const countChangeSchema = z.object({ revision: matchRevision, side, player: id,
+  field: z.enum(['goals', 'assists', 'ownGoals']), delta: z.union([z.literal(1), z.literal(-1)]) }).strict();
 const resultSchema = z.object({
   teamNames: z.object({ A: z.string().trim().max(60), B: z.string().trim().max(60) }).strict().optional(),
   composition: compositionSchema,
   participants: z.array(z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']) }).strict()).max(100),
   score: z.object({ A: z.number().int().min(0).max(200), B: z.number().int().min(0).max(200) }).strict(),
   counts: countsSchema.optional(),
+  liveSource: z.object({ date: matchDate, counts: countsSchema }).strict().optional(),
   goals: z.array(z.object({ side, author: draftId, assist: id.nullable(), own: z.boolean(), concededBy: id.nullable() }).strict()).max(400),
   keepers: z.array(z.object({ player: draftId, side, full: z.boolean(), minutes: z.number().int().min(1).max(60).nullable() }).strict()).max(200),
 }).strict();
@@ -31,9 +35,10 @@ export const playerSchema = z.object({
 }).strict();
 export const matchSchema = z.object({
   requestKey: z.uuid().optional(),
-  date: z.iso.date().refine((value) => Number(value.slice(0, 4)) >= 2027, 'A temporada inicial é 2027.'),
+  date: matchDate,
   status: z.enum(['draft', 'confirmed', 'finalized', 'cancelled']),
   selected: ids, planned: compositionSchema, result: resultSchema.nullable(), cancellation: z.string().trim().max(500),
+  resetResult: z.boolean().optional(),
 }).strict();
 export const previewSchema = z.object({ date: matchSchema.shape.date, composition: compositionSchema, id: id.optional(), effective: z.boolean().optional() }).strict();
 export const drawSchema = previewSchema.omit({ effective: true }).extend({
@@ -44,6 +49,7 @@ export const drawSchema = previewSchema.omit({ effective: true }).extend({
 }).strict();
 
 export class DomainError extends Error {}
+export class MatchConflict extends DomainError {}
 function require(condition: unknown, message: string): asserts condition {
   if (!condition) throw new DomainError(message);
 }

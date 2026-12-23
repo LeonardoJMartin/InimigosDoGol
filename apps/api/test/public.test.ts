@@ -33,8 +33,9 @@ let database: ReturnType<typeof openDatabase>;
 beforeEach(() => {
   database = openDatabase(':memory:');
   applyMigrations(database);
-  app = buildApp(database, false, config);
-  management = new Management(database.db);
+  const today = () => '2030-01-01';
+  app = buildApp(database, false, config, undefined, today);
+  management = new Management(database.db, undefined, today);
   for (let i = 1; i <= 9; i++) management.savePlayer({ name: 'Atleta ' + i, nickname: '', photo: '', positions: [], active: true, hired: false });
 });
 afterEach(() => app.close());
@@ -172,7 +173,15 @@ it('calcula os 18 troféus, amostras, empates, rodízio e recálculo entre tempo
 it('registra gols atribuíveis e amostras parciais com duração e atribuição completas', async () => {
   const partial: Result = { ...result, keepers: [{ player: 1, side: 'A', full: false, minutes: 30 }],
     goals: result.goals.map((goal) => goal.side === 'B' ? { ...goal, concededBy: 1 } : goal) };
-  management.saveMatch({ ...input, status: 'finalized', result: partial });
+  const saved = management.saveMatch({ ...input, status: 'finalized', result: partial });
+  const counts = [
+    { side: 'A' as const, player: 1, goals: 1, assists: 0, ownGoals: 0 },
+    { side: 'A' as const, player: 2, goals: 1, assists: 1, ownGoals: 1 },
+  ];
+  expect(() => management.saveMatch({ ...input, status: 'finalized', result: { ...partial, goals: [], counts } }, saved.id)).toThrow(/histórico detalhado/);
+  expect(management.match(saved.id).result).toEqual(saved.result);
+  const corrected = management.saveMatch({ ...input, status: 'finalized', result: { ...partial, teamNames: { A: 'Coletes', B: 'Visitantes' } } }, saved.id);
+  expect(corrected.result?.goals).toEqual(partial.goals);
   management.saveMatch({ ...input, date: '2027-01-06', status: 'finalized', result: { ...partial, goals: result.goals } });
   const player = (await read()).players.find((p) => p.id === 1)!;
   expect(statistics(management.players(), management.matches(), 2027).trophyMetrics.get(1)?.lineGames).toBe(2);
@@ -199,7 +208,7 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   const draft = management.saveMatch(input);
   const url = '/api/admin/live/' + draft.id;
   expect(await live()).toEqual([]);
-  const goal = { side: 'A', player: 1, field: 'goals', delta: 1 };
+  const goal = { revision: draft.revision, side: 'A', player: 1, field: 'goals', delta: 1 };
   expect((await app.inject({ method: 'POST', url, headers: adminHeaders, payload: goal })).statusCode).toBe(401);
   expect((await app.inject({ method: 'POST', url, headers: publicHeaders, payload: goal })).statusCode).toBe(403);
   await provisionAdmin(database, config, 'live@example.test', 'live-test-password-2027');
@@ -207,8 +216,9 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   const headers = { ...adminHeaders, cookie: login.cookies.map((c) => c.name + '=' + c.value).join('; ') };
   const change = (payload: object) => app.inject({ method: 'POST', url, headers, payload });
   expect((await change(goal)).statusCode).toBe(400);
-  management.saveMatch({ ...input, status: 'confirmed' }, draft.id);
-  expect(await live()).toMatchObject([{ id: draft.id, counts: [] }]);
+  const confirmed = management.saveMatch({ ...input, status: 'confirmed' }, draft.id);
+  goal.revision = confirmed.revision;
+  expect(await live()).toMatchObject([{ id: draft.id, revision: confirmed.revision, counts: [] }]);
   expect((await change({ ...goal, player: 5 })).statusCode).toBe(400);
   expect((await change({ ...goal, delta: -1 })).statusCode).toBe(400);
   expect((await change(goal)).statusCode).toBe(200);
@@ -219,13 +229,28 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   expect((await live())[0].counts).toHaveLength(2);
   expect((await read()).players[0]?.statistics.goals).toBe(0);
   const counts = management.match(draft.id).liveCounts!;
-  const final = { ...result, score: { A: 1, B: 0 }, goals: [], counts };
+  const final = { ...result, score: { A: 1, B: 0 }, goals: [], counts, liveSource: { date: input.date, counts } };
+  const updateUrl = '/api/admin/matches/' + draft.id;
+  const update = (payload: object) => app.inject({ method: 'PUT', url: updateUrl, headers, payload });
+  const stale = { ...input, revision: confirmed.revision, status: 'finalized',
+    result: { ...final, counts: [], score: { A: 0, B: 0 }, liveSource: { date: input.date, counts: [] } } };
+  const beforeFinal = await update(stale);
+  expect(beforeFinal.statusCode).toBe(409);
+  expect(beforeFinal.json().message).toMatch(/placar ao vivo mudou/i);
+  expect(management.match(draft.id)).toMatchObject({ status: 'confirmed', liveCounts: counts });
   expect(() => management.saveMatch({ ...input, status: 'finalized', result: { ...final, score: { A: 0, B: 0 } } }, draft.id)).toThrow(/Placar/);
   expect(await live()).toHaveLength(1);
-  const saved = management.saveMatch({ ...input, status: 'finalized', result: final }, draft.id);
+  const response = await update({ ...stale, result: final });
+  expect(response.statusCode).toBe(200);
+  const saved = management.match(draft.id);
   expect(saved.liveCounts).toEqual([]);
+  expect(saved.result?.liveSource).toBeUndefined();
   expect(await live()).toEqual([]);
-  expect((await change(goal)).statusCode).toBe(400);
+  const late = await update(stale);
+  expect(late.statusCode).toBe(409);
+  expect(late.json().message).toMatch(/reabra a partida salva/i);
+  expect(management.match(draft.id)).toEqual(saved);
+  expect((await change({ ...goal, revision: saved.revision })).statusCode).toBe(400);
   const data = await read();
   expect(data.matches[0]?.played?.counts).toEqual(counts);
   expect(data.players.find((p) => p.id === 1)?.statistics.goals).toBe(1);
@@ -233,6 +258,12 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   expect(data.players.find((p) => p.id === 5)?.goalkeeper.conceded).toBe(1);
   const next = management.saveMatch({ ...input, date: '2027-01-12', status: 'confirmed' });
   expect(await live()).toMatchObject([{ id: next.id, counts: [] }]);
-  management.saveMatch({ ...input, date: next.date, status: 'cancelled' }, next.id);
+  const rescheduled = management.saveMatch({ ...input, date: '2027-01-19', status: 'confirmed' }, next.id);
+  const nextCount = (revision: number) => app.inject({ method: 'POST', url: '/api/admin/live/' + next.id, headers,
+    payload: { ...goal, revision } });
+  expect((await nextCount(next.revision)).statusCode).toBe(409);
+  expect(management.match(next.id)).toMatchObject({ date: rescheduled.date, liveCounts: [] });
+  expect((await nextCount(rescheduled.revision)).statusCode).toBe(200);
+  management.saveMatch({ ...input, date: rescheduled.date, status: 'cancelled' }, next.id);
   expect(await live()).toEqual([]);
 });

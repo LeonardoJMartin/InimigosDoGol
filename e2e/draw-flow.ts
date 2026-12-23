@@ -1,9 +1,10 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { Composition, Player, Side } from '../packages/shared/src/index';
+import type { Composition, Match, Player, Side } from '../packages/shared/src/index';
+import { localOrigin, ports } from './origins';
 
 export async function exerciseDraw(page: Page, info: TestInfo) {
-  const admin = 'http://127.0.0.1:4174';
+  const admin = localOrigin(ports.admin);
   const prefix = 'DRAW-' + info.project.name;
   const year = info.project.name === 'desktop' ? '2028' : '2029';
   const headers = { origin: admin };
@@ -38,12 +39,45 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   await expect(page.getByLabel('planejado - ' + locked.name + ' · #' + locked.id)).toHaveValue('A');
   await expect(page.getByText('5 jogadores · 1 reserva', { exact: true })).toHaveCount(2);
   const keeperMode = page.getByRole('group', { name: 'Gol - Time colete', exact: true }).getByLabel('Modalidade');
-  await expect(keeperMode.locator('option')).toHaveText(['Goleiro fixo', 'Revezamento']);
-  await expect(keeperMode).toHaveValue('fixed');
+  const keeper = page.getByRole('group', { name: 'Gol - Time colete', exact: true }).getByRole('combobox', { name: 'Goleiro', exact: true });
+  const keeperAssignment = page.getByLabel('planejado - ' + locked.name + ' · #' + locked.id, { exact: true });
+  await expect(keeperMode.locator('option')).toHaveText(['Goleiro fixo', 'Goleiro de aluguel', 'Revezamento']);
+  await expect(keeperMode).toHaveValue('hired');
+  await keeperAssignment.selectOption('');
+  await expect(keeper).toHaveValue('');
+  await keeperAssignment.selectOption('A');
+  await expect(keeper).toHaveValue(String(locked.id));
   const before = await Promise.all(players.map((player) => page.getByLabel('planejado - ' + player.name + ' · #' + player.id).inputValue()));
   await page.getByRole('button', { name: 'Nova combinação' }).click();
   await expect.poll(async () => Promise.all(players.map((player) => page.getByLabel('planejado - ' + player.name + ' · #' + player.id).inputValue()))).not.toEqual(before);
   await expect(page.getByLabel('planejado - ' + locked.name + ' · #' + locked.id)).toHaveValue('A');
+  const assignedSides = await Promise.all(players.map((player) => page.getByLabel('planejado - ' + player.name + ' · #' + player.id).inputValue()));
+  const teamA = players.filter((_, index) => assignedSides[index] === 'A');
+  const excluded = teamA.find((player) => player.id !== locked.id)!;
+  const positions = page.getByText('Indicar posições no time', { exact: true });
+  const excludedPosition = page.getByRole('group', { name: 'Posições - Time colete', exact: true })
+    .getByRole('combobox', { name: excluded.name + ' · #' + excluded.id, exact: true });
+  await positions.click();
+  await excludedPosition.selectOption('pivô');
+  const excludedRoster = page.getByRole('checkbox', { name: excluded.name + ' · #' + excluded.id, exact: true });
+  await excludedRoster.uncheck();
+  const locks = page.locator('details').filter({ hasText: 'Bloquear jogadores em um time' });
+  await expect(page.getByRole('button', { name: 'Gerar escalação' })).toBeEnabled();
+  if ((await locks.getAttribute('open')) === null) await locks.getByText('Bloquear jogadores em um time', { exact: true }).click();
+  for (const [index, player] of players.entries()) {
+    if (player.id !== excluded.id) {
+      await locks.getByLabel(player.name + ' · #' + player.id).selectOption(assignedSides[index]!);
+    }
+  }
+  await page.getByRole('button', { name: 'Gerar escalação' }).click();
+  await expect(positions.locator('..')).not.toHaveAttribute('open', '');
+  await excludedRoster.check();
+  await page.getByLabel('planejado - ' + excluded.name + ' · #' + excluded.id, { exact: true }).selectOption('A');
+  const markers = page.locator('.pitch-team').filter({ has: page.getByRole('heading', { name: 'Time colete', exact: true }) })
+    .locator('.pitch-player strong');
+  await expect(markers).toHaveText([...teamA.filter((player) => player.id !== excluded.id), excluded].map((player) => player.name));
+  await positions.click();
+  await expect(excludedPosition).toHaveValue('');
   const moved = players[1]!;
   const assignment = page.getByLabel('planejado - ' + moved.name + ' · #' + moved.id);
   const original = await assignment.inputValue();
@@ -54,8 +88,16 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   await assignment.selectOption(other);
   await expect(assignment).toHaveValue(other);
   await page.getByLabel('planejado - ' + swap.name + ' · #' + swap.id).selectOption(original);
+  await keeperMode.selectOption('fixed');
+  await keeperAssignment.selectOption('');
+  await expect(keeper).toHaveValue('');
+  await keeperAssignment.selectOption('A');
+  await expect(keeper).toHaveValue(String(locked.id));
   await expect(page.getByText('Escalação incompleta', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Confirmar escalação' }).click();
   await expect(page.getByText('Partida salva. Confirmada.', { exact: true })).toBeVisible();
+  const matches = await (await page.request.get(admin + '/api/admin/matches', { headers })).json() as Match[];
+  expect(matches.find((match) => match.date === year + '-02-01' && match.selected.includes(locked.id))?.planned.A)
+    .toMatchObject({ mode: 'fixed', keeper: locked.id });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }

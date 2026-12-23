@@ -27,7 +27,7 @@ describe('Gestão e reprocessamento', () => {
   let management: Management;
   beforeEach(() => {
     database = openDatabase(':memory:'); applyMigrations(database);
-    management = new Management(database.db);
+    management = new Management(database.db, undefined, () => '2028-12-31');
     for (let i = 1; i <= 11; i++) management.savePlayer({ ...player, name: 'Atleta ' + i });
   });
   afterEach(() => database.sqlite.close());
@@ -86,6 +86,47 @@ describe('Gestão e reprocessamento', () => {
     expect(rescheduled.season).toBe(2028);
     expect(management.matches()).toHaveLength(2);
     expect(management.seasons()).toEqual([2027, 2028]);
+  });
+
+  it('permite agendar no futuro e recupera resultados já finalizados prematuramente sem perder o registro', () => {
+    const future = match('2029-01-01');
+    const scheduled = management.saveMatch({ ...future, status: 'confirmed' });
+    const attempted = { ...future, status: 'finalized' as const, result: result() };
+    expect(() => management.saveMatch(attempted, scheduled.id)).toThrow(/na data do jogo/);
+    expect(management.match(scheduled.id)).toEqual(scheduled);
+
+    const legacy = new Management(database.db, undefined, () => future.date).saveMatch(attempted, scheduled.id);
+    expect(management.players().find((p) => p.id === 1)?.appearances).toBe(1);
+    management.restoreFutureResultsToDraft();
+    expect(management.match(legacy.id)).toMatchObject({ status: 'draft', result: legacy.result, ratings: [], effectiveStrength: null, published: scheduled.published });
+    expect(management.players().find((p) => p.id === 1)?.appearances).toBe(0);
+  });
+
+  it('exige confirmação para limpar os dados provisórios de uma remarcação', () => {
+    const confirmed = management.saveMatch({ ...match(), status: 'confirmed' });
+    management.changeLiveCount(confirmed.id, { revision: confirmed.revision, side: 'A', player: 1, field: 'goals', delta: 1 });
+    const live = management.match(confirmed.id);
+    const finalized = { ...result(), goals: [], counts: live.liveCounts, liveSource: { date: live.date, counts: live.liveCounts! } };
+    const saved = management.saveMatch({ ...match(), result: finalized }, confirmed.id);
+    const update = { ...match('2027-02-02'), result: saved.result };
+    expect(() => management.saveMatch(update, confirmed.id)).toThrow(/remarcar/);
+    expect(management.match(confirmed.id)).toEqual(saved);
+    const rescheduled = management.saveMatch({ ...update, resetResult: true }, confirmed.id);
+    expect(rescheduled).toMatchObject({ date: update.date, liveCounts: [], result: null, published: confirmed.published });
+    expect(management.saveMatch({ ...update, status: 'confirmed', result: null }, confirmed.id).liveCounts).toEqual([]);
+  });
+
+  it('exige salvar a remarcação antes de finalizar um resultado em preparação', () => {
+    const draft = management.saveMatch({ ...match(), result: result() });
+    const final = { ...match('2027-02-02'), status: 'finalized' as const, result: draft.result };
+    for (const resetResult of [false, true]) {
+      expect(() => management.saveMatch({ ...final, resetResult }, draft.id, draft.revision)).toThrow(/nova data/);
+    }
+    expect(() => management.saveMatch({ ...final, status: 'cancelled' }, draft.id, draft.revision)).toThrow(/data salva/);
+    expect(management.match(draft.id)).toEqual(draft);
+    const updated = management.saveMatch({ ...final, status: 'draft', resetResult: true }, draft.id, draft.revision);
+    expect(updated.result).toBeNull();
+    expect(management.saveMatch(final, updated.id, updated.revision).status).toBe('finalized');
   });
 
   it('valida os vínculos da prévia e preserva publicação original e última confirmação', () => {

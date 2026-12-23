@@ -25,8 +25,17 @@ export function loadConfig() {
       new URL(origin).origin !== origin || new URL(publicOrigin).host === new URL(origin).host) {
     throw new Error('Configure origens distintas para o site público e a gestão.');
   }
+  const testing = local && process.env.NODE_ENV === 'test';
   const auth: AuthConfig = { origin, secret, trustedOrigins: local ? ['http://127.0.0.1:5174', 'http://127.0.0.1:4174', 'http://127.0.0.1:4184'] : [],
     publicOrigins: local ? [publicOrigin, 'http://127.0.0.1:4173', 'http://127.0.0.1:4183'] : [publicOrigin] };
+  if (testing) {
+    for (const [port, origins] of [[process.env.TEST_ADMIN_DEV_PORT, auth.trustedOrigins],
+      [process.env.TEST_PUBLIC_DEV_PORT, auth.publicOrigins!]] as const) {
+      if (port && /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535) {
+        origins.push('http://127.0.0.1:' + Number(port));
+      }
+    }
+  }
 
   return {
     host: process.env.HOST ?? '127.0.0.1',
@@ -34,6 +43,6 @@ export function loadConfig() {
     databasePath: resolve(apiDirectory, process.env.DATABASE_PATH ?? '../../data/inimigos-do-gol.sqlite'),
     auth,
     approvedCalibrationVersion: process.env.CALIBRATION_APPROVED_MODEL_VERSION,
-    calibrationTestDate: local && process.env.NODE_ENV === 'test' ? process.env.CALIBRATION_TEST_DATE : undefined,
+    calibrationTestDate: testing ? process.env.CALIBRATION_TEST_DATE : undefined,
   };
 }

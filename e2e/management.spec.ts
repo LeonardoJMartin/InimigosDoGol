@@ -1,10 +1,13 @@
 import { expect, test } from '@playwright/test';
-import type { Player } from '../packages/shared/src/index';
+import { randomUUID } from 'node:crypto';
+import type { Match, Player, Side } from '../packages/shared/src/index';
 import { exerciseDraw } from './draw-flow';
+import { localOrigin, ports } from './origins';
 
 test('gestão completa escalação, finalização, correção e sorteio inteligente', async ({ page }, info) => {
   test.setTimeout(90_000);
-  const admin = 'http://127.0.0.1:4174';
+  const admin = localOrigin(ports.admin);
+  const publicSite = localOrigin(ports.public);
   const prefix = 'QA-' + info.project.name;
   const format = info.project.name === 'desktop' ? 5 : 4;
   const matchDate = format === 5 ? '2027-01-05' : '2027-01-12';
@@ -38,6 +41,18 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
     const player = players[i]!;
     await page.getByLabel('planejado - ' + player.name + ' · #' + player.id).selectOption(i < format + 1 ? 'A' : 'B');
   }
+  const plannedStarter = players[0]!;
+  const plannedAssignment = page.getByLabel('planejado - ' + plannedStarter.name + ' · #' + plannedStarter.id, { exact: true });
+  const otherAssignment = page.getByLabel('planejado - ' + players[2]!.name + ' · #' + players[2]!.id, { exact: true });
+  await page.getByText('Indicar posições no time', { exact: true }).click();
+  const plannedPosition = page.getByRole('group', { name: 'Posições - Time colete', exact: true })
+    .getByRole('combobox', { name: plannedStarter.name + ' · #' + plannedStarter.id, exact: true });
+  await plannedPosition.selectOption('fixo');
+  await plannedAssignment.selectOption('');
+  await otherAssignment.selectOption('');
+  await plannedAssignment.selectOption('A');
+  await otherAssignment.selectOption('A');
+  await expect(plannedPosition).toHaveValue('fixo');
   await expect(page.getByText(format + ' jogadores · 1 reserva', { exact: true })).toBeVisible();
   await expect(page.getByText(format + ' jogadores · sem reservas', { exact: true })).toBeVisible();
   await page.getByText('Como os times são calculados?', { exact: true }).click();
@@ -46,7 +61,7 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(page.getByText('Partida salva. Confirmada.', { exact: true })).toBeVisible();
   const visitorContext = await page.context().browser()!.newContext({ viewport: page.viewportSize()! });
   const visitor = await visitorContext.newPage();
-  await visitor.goto('http://127.0.0.1:4173/escalacao');
+  await visitor.goto(publicSite + '/escalacao');
   await expect(visitor.getByRole('heading', { name: 'Time colete', exact: true }).first()).toBeVisible();
   await expect(visitor.getByRole('heading', { name: 'Time sem colete', exact: true }).first()).toBeVisible();
   await expect(visitor.getByText(prefix + '-1', { exact: true })).toBeVisible();
@@ -73,6 +88,25 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await page.getByRole('button', { name: 'Registrar resultado (inclusive retroativo)' }).click();
   await expect(page.getByLabel('Gols - Time colete')).toHaveValue('1');
   await expect(page.getByLabel('Assistências de ' + players[1]!.name, { exact: true })).toHaveText('1');
+  const matches = await (await page.request.get(admin + '/api/admin/matches', { headers })).json() as Match[];
+  const liveMatch = matches.find((match) => match.date === matchDate && match.selected.includes(players[0]!.id))!;
+  expect(liveMatch.planned.A.players).toEqual(players.slice(0, format + 1).map((player) => player.id));
+  expect(liveMatch.planned.A.positions?.[plannedStarter.id]).toBe('fixo');
+  const staleTab = await page.context().newPage();
+  await staleTab.goto(admin + '/partidas');
+  await staleTab.getByRole('button', { name: new RegExp(dateLabel) }).click();
+  await staleTab.getByRole('button', { name: 'Registrar resultado (inclusive retroativo)' }).click();
+  await expect(staleTab.getByLabel('Gols - Time colete')).toHaveValue('1');
+  expect((await page.request.post(admin + '/api/admin/live/' + liveMatch.id, { headers,
+    data: { revision: liveMatch.revision, side: 'A', player: players[2]!.id, field: 'goals', delta: 1 },
+  })).status()).toBe(200);
+  await page.getByRole('button', { name: 'Finalizar partida' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'O placar ao vivo mudou' })).toBeVisible();
+  await expect(page.getByLabel('Gols - Time colete')).toHaveValue('1');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Recarregar placar ao vivo' }).click();
+  await expect(page.getByLabel('Gols - Time colete')).toHaveValue('2');
+  await page.getByRole('button', { name: 'Diminuir gols de ' + players[2]!.name + ' (Time colete)', exact: true }).click();
   await page.getByRole('button', { name: 'Diminuir assistências de ' + players[1]!.name + ' (Time colete)', exact: true }).click();
   await page.getByRole('button', { name: 'Diminuir gols de ' + players[0]!.name + ' (Time colete)', exact: true }).click();
   await page.getByLabel('Gols - Time colete').fill('0');
@@ -85,19 +119,56 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(page.getByText('Partida salva. Finalizada.', { exact: true })).toBeVisible();
   const historyMatch = page.getByRole('button', { name: new RegExp(dateLabel) });
   await expect(historyMatch.getByText(`Placar ${longTeamName} 0 × 0 Azar FC`, { exact: true })).toBeVisible();
+  await staleTab.getByRole('button', { name: 'Finalizar partida' }).click();
+  await expect(staleTab.getByRole('alert').filter({ hasText: 'Reabra a partida salva' })).toBeVisible();
+  staleTab.once('dialog', (dialog) => dialog.accept());
+  await staleTab.getByRole('button', { name: 'Reabrir partida salva' }).click();
+  await expect(staleTab.getByLabel('Gols - Azar FC')).toHaveValue('0');
+  await expect(staleTab.getByRole('button', { name: 'Concluir correção' })).toBeVisible();
+  await staleTab.close();
   await expect(visitor.getByLabel('Gols de ' + players[0]!.name, { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await teamName.fill('Panelinha FC');
   await page.getByLabel('Gols - Panelinha FC').fill('1');
   await page.getByRole('button', { name: 'Aumentar gols de ' + players[0]!.name + ' (Panelinha FC)', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Aumentar gols de ' + players[0]!.name + ' (Panelinha FC)', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Concluir correção' }).click();
+  const assistant = players.find((player) => player.name === prefix + '-2')!;
+  const conclude = page.getByRole('button', { name: 'Concluir correção' });
+  await page.getByText('Indicar posições no time', { exact: true }).last().click();
+  const effectivePosition = page.getByRole('group', { name: 'Posições - Panelinha FC', exact: true })
+    .getByRole('combobox', { name: assistant.name + ' · #' + assistant.id, exact: true });
+  await effectivePosition.selectOption('ala');
+  await page.getByRole('button', { name: 'Aumentar assistências de ' + assistant.name + ' (Panelinha FC)', exact: true }).click();
+  await page.getByRole('button', { name: 'Adicionar atuação no gol', exact: true }).click();
+  const keeperAppearance = page.getByRole('group', { name: 'Atuação 1', exact: true });
+  await keeperAppearance.getByLabel('Goleiro', { exact: true }).selectOption(String(assistant.id));
+  await keeperAppearance.getByLabel('Minutos (opcional)').fill('15');
+  await conclude.click();
   await expect(page.getByText('Partida salva. Finalizada.', { exact: true })).toBeVisible();
+
+  const assistantAssignment = page.getByLabel('efetivo - ' + assistant.name + ' · #' + assistant.id, { exact: true });
+  await assistantAssignment.selectOption('');
+  await expect(page.getByRole('group', { name: 'Contadores fora da escalação' })).toContainText('1 assistência(s)');
+  await expect(keeperAppearance.getByLabel('Minutos (opcional)')).toHaveValue('15');
+  await expect(conclude).toBeDisabled();
+  await assistantAssignment.selectOption('A');
+  await expect(page.getByRole('group', { name: 'Contadores fora da escalação' })).toHaveCount(0);
+  await expect(page.getByLabel('Assistências de ' + assistant.name, { exact: true })).toHaveText('1');
+  await expect(keeperAppearance.getByLabel('Minutos (opcional)')).toHaveValue('15');
+  await page.getByText('Indicar posições no time', { exact: true }).last().click();
+  await expect(effectivePosition).toHaveValue('ala');
+  await conclude.click();
+  await expect(page.getByText('Partida salva. Finalizada.', { exact: true })).toBeVisible();
+  const stored = await (await page.request.get(admin + '/api/admin/matches/' + liveMatch.id, { headers })).json() as Match;
+  expect(stored.result?.counts).toContainEqual({ side: 'A', player: assistant.id, goals: 0, assists: 1, ownGoals: 0 });
+  expect(stored.result?.keepers).toContainEqual({ side: 'A', player: assistant.id, full: false, minutes: 15 });
+  expect(stored.result?.composition.A.players).toEqual(liveMatch.planned.A.players);
+  expect(stored.result?.composition.A.positions?.[assistant.id]).toBe('ala');
   await expect(historyMatch.getByText('Placar Panelinha FC 1 × 0 Azar FC', { exact: true })).toBeVisible();
   await page.getByText('Ratings históricos', { exact: true }).click();
   await expect(page.getByText('Recalculado em', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await visitor.goto('http://127.0.0.1:4173/partidas');
+  await visitor.goto(publicSite + '/partidas');
   await expect(visitor.getByRole('heading', { name: dateLabel })).toBeVisible();
   await expect(visitor.getByText('1 × 0', { exact: true }).first()).toBeVisible();
   const matchCard = visitor.locator('[id^="partida-"]').filter({ has: visitor.getByRole('heading', { name: dateLabel, exact: true }) });
@@ -112,13 +183,13 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(matchCard.getByRole('heading', { name: 'Gols e assistências' })).toBeVisible();
   await expect(matchCard.getByRole('heading', { name: 'Panelinha FC', exact: true })).toBeVisible();
   const resultMarker = matchCard.locator('.public-marker:visible').filter({ has: photographedPlayer });
-  await expect(resultMarker).toHaveText(prefix + '-2 (pivô)');
+  await expect(resultMarker).toHaveText(prefix + '-2 (ala)');
   await expect(resultMarker.locator('img:first-child')).toBeVisible();
   await expect(matchCard.getByText('Formato efetivo', { exact: false })).toHaveCount(0);
   await hideDetails.click();
   await expect(detailsToggle).toHaveAttribute('aria-expanded', 'false');
   await expect(matchCard.getByRole('heading', { name: 'Gols e assistências' })).toBeHidden();
-  await visitor.goto('http://127.0.0.1:4173/ranking');
+  await visitor.goto(publicSite + '/ranking');
   const rankingFilter = visitor.getByLabel('Classificação por');
   await expect(rankingFilter).toHaveValue('goals');
   await expect(rankingFilter.locator('option')).toHaveText(['Gols', 'Vitórias', 'Assistências', 'Partidas', 'Melhor sequência de vitórias', 'Média de gols por jogo', 'Evolução no rating']);
@@ -160,5 +231,46 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(visitor.getByRole('heading', { name: 'Histórico de partidas e rating' })).toBeVisible();
   expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await visitorContext.close();
+  const composition = liveMatch.planned;
+  const keeperId = composition.B.players[0]!;
+  const legacyComposition = { ...composition, B: { ...composition.B, mode: 'fixed' as const,
+    keeper: keeperId, players: [...composition.B.players, assistant.id] } };
+  const goals = [
+    { side: 'A', author: players[0]!.id, assist: players[1]!.id, own: false, concededBy: keeperId },
+    { side: 'A', author: players[1]!.id, assist: null, own: false, concededBy: keeperId },
+  ];
+  const legacyResponse = await page.request.post(admin + '/api/admin/matches', { headers, data: {
+    requestKey: randomUUID(), date: format === 5 ? '2027-03-02' : '2027-03-09', selected: liveMatch.selected, planned: composition,
+    status: 'finalized', cancellation: '', result: { composition: legacyComposition, goals, score: { A: 2, B: 0 },
+      keepers: [{ player: keeperId, side: 'B', full: false, minutes: 30 }],
+      participants: (['A', 'B'] as Side[]).flatMap((side) => composition[side].players.map((player) => (
+        { player, sides: player === assistant.id ? ['A', 'B'] : [side],
+          reference: player === assistant.id ? 'B' : side, role: player === keeperId ? 'keeper' : 'line' }
+      ))),
+    },
+  } });
+  expect(legacyResponse.status()).toBe(201);
+  const legacy = await legacyResponse.json() as Match;
+  await page.reload();
+  await page.getByRole('button', { name: new RegExp('#' + legacy.id + '\\b') }).click();
+  const legacyKeeper = players.find((player) => player.id === keeperId)!;
+  const legacyAssignment = page.getByLabel('efetivo - ' + legacyKeeper.name + ' · #' + keeperId, { exact: true });
+  await legacyAssignment.selectOption('');
+  await expect(conclude).toBeDisabled();
+  await legacyAssignment.selectOption('B');
+  await expect(keeperAppearance.getByLabel('Minutos (opcional)')).toHaveValue('30');
+  await assistantAssignment.selectOption('A');
+  await assistantAssignment.selectOption('AB');
+  await expect(page.getByRole('combobox', { name: 'Time de referência' })).toHaveValue('B');
+  const secondGoal = page.getByRole('group', { name: 'Gol 2', exact: true });
+  await secondGoal.getByLabel('Assistência', { exact: true }).selectOption(String(players[0]!.id));
+  await page.getByRole('button', { name: 'Concluir correção' }).click();
+  await expect(page.getByText('Partida salva. Finalizada.', { exact: true })).toBeVisible();
+  const corrected = await (await page.request.get(admin + '/api/admin/matches/' + legacy.id, { headers })).json() as Match;
+  expect(corrected.result?.goals).toEqual([goals[0], { ...goals[1], assist: players[0]!.id }]);
+  expect(corrected.result?.keepers).toEqual([{ side: 'B', player: keeperId, full: false, minutes: 30 }]);
+  expect(corrected.result?.composition.B.keeper).toBe(keeperId);
+  expect(corrected.result?.participants.find((participant) => participant.player === keeperId)?.role).toBe('keeper');
+  expect(corrected.result?.participants.find((participant) => participant.player === assistant.id)?.reference).toBe('B');
   await exerciseDraw(page, info);
 });

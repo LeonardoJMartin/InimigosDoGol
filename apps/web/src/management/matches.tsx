@@ -5,16 +5,17 @@ import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { CompositionEditor, DrawPanel, freshComposition, sides, StrengthPanel } from './composition';
 import { playerName, RatingInfo } from './players';
-import { initialResult, ResultEditor } from './result';
+import { importLiveResult, initialResult, ResultEditor, unassignedResultEntries } from './result';
 import { countsFit } from '../components/goal-counter';
 import { defaultTeamNames, formatMatchScore, teamNamesFor } from '../lib/team-names';
 
 const statusLabel: Record<MatchStatus, string> = { draft: 'Em preparação', confirmed: 'Confirmada', finalized: 'Finalizada', cancelled: 'Cancelada' };
+type MatchForm = MatchInput & { revision?: number; plannedEditVersion?: number };
 const blank = (): MatchInput => ({ requestKey: crypto.randomUUID(), date: new Date().getFullYear() >= 2027 ? new Date().toLocaleDateString('sv-SE') : '2027-01-05',
   status: 'draft', selected: [], planned: freshComposition(), result: null, cancellation: '' });
-function editable(match: Match): MatchInput {
-  const { requestKey, date, status, selected, planned, result, cancellation } = match;
-  return structuredClone({ requestKey, date, status, selected, planned, result, cancellation });
+function editable(match: Match): MatchForm {
+  const { requestKey, revision, date, status, selected, planned, result, cancellation } = match;
+  return structuredClone({ requestKey, revision, date, status, selected, planned, result, cancellation });
 }
 
 export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
@@ -25,7 +26,8 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const [query, setQuery] = useState('');
   const [showInactive, setShowInactive] = useState(false);
   const [id, setId] = useState<number | undefined>();
-  const [form, setForm] = useState<MatchInput>(blank);
+  const [form, setForm] = useState<MatchForm>(blank);
+  const [editSession, setEditSession] = useState(0);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [effectivePreview, setEffectivePreview] = useState<Preview | null>(null);
   const [error, setError] = useState('');
@@ -54,9 +56,24 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     return () => { current = false; };
   }, [form.date, actual, id]);
   function reset() { setId(undefined); setForm(blank()); setError(''); setSuccess(''); }
-  function open(match: Match) { setId(match.id); setForm(editable(match)); setError(''); setSuccess(''); }
+  function open(match: Match) {
+    setId(match.id); setForm(editable(match)); setEditSession((session) => session + 1); setError(''); setSuccess('');
+  }
+  async function reopen() {
+    if (id === undefined || !window.confirm('Reabrir a versão salva e descartar as alterações deste formulário?')) return;
+    setPending(true); setError('');
+    try {
+      const match = await api<Match>('admin/matches/' + id);
+      setMatches((current) => current.map((entry) => entry.id === match.id ? match : entry));
+      open(match);
+    } catch (failure) { setError(message(failure)); }
+    finally { setPending(false); }
+  }
   function toggle(player: number, selected: boolean) {
-    if (!selected && form.result?.participants.some((p) => p.player === player)) {
+    const result = form.result;
+    if (!selected && result && (result.participants.some((p) => p.player === player) ||
+        result.counts?.some((row) => row.player === player) || result.keepers.some((entry) => entry.player === player) ||
+        result.goals.some((goal) => [goal.author, goal.assist, goal.concededBy].includes(player)))) {
       setError('Remova primeiro a participação efetiva e os eventos associados ao jogador.'); return;
     }
     const planned: Composition = { ...form.planned };
@@ -67,38 +84,54 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     }
     setForm({ ...form, selected: selected ? [...form.selected, player] : form.selected.filter((id) => id !== player), planned });
   }
-  async function beginResult() {
+  async function beginResult(reload = false) {
     if (!id) { setForm({ ...form, result: initialResult(form.planned) }); return; }
+    if (reload && form.result?.counts && !window.confirm('Substituir o placar e os contadores deste formulário pelos valores ao vivo?')) return;
     setPending(true); setError('');
     try {
       const match = await api<Match>('admin/matches/' + id);
-      const counts = match.liveCounts ?? [];
-      if (counts.some((row) => !form.planned[row.side].players.includes(row.player))) {
-        setError('A escalação editada não corresponde ao contador ao vivo. Abra a escalação salva e ajuste a composição efetiva no resultado.');
+      if (match.revision !== form.revision) {
+        setError('A partida foi alterada em outra tela. Reabra a partida salva antes de tentar novamente.');
         return;
       }
-      setForm((current) => current === form ? { ...current, result: initialResult(current.planned, counts) } : current);
+      const counts = match.liveCounts ?? [];
+      const result = form.result ?? initialResult(form.planned);
+      if (match.date !== form.date && counts.length) {
+        setError('O contador ao vivo pertence à data salva. Salve a remarcação ou volte à data original antes de importar o placar.');
+        return;
+      }
+      if (counts.some((row) => !result.composition[row.side].players.includes(row.player))) {
+        setError('Há jogadores do contador ao vivo fora da composição do resultado. Ajuste a composição antes de importar o placar.');
+        return;
+      }
+      setForm((current) => current === form ? { ...current, result: importLiveResult(result, match) } : current);
     } catch (failure) { setError(message(failure)); }
     finally { setPending(false); }
   }
   async function save(status: MatchStatus) {
     setError(''); setSuccess(''); setPending(true);
     try {
-      const match = await api<Match>('admin/matches' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', { ...form, status });
+      const input = { ...form, status };
+      delete input.plannedEditVersion;
+      const match = await api<Match>('admin/matches' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', input);
       open(match); setSuccess('Partida salva. ' + statusLabel[match.status] + '.'); window.dispatchEvent(new Event('live-updated')); await refresh();
     } catch (failure) { setError(message(failure)); } finally { setPending(false); }
   }
   const saved = matches.find((match) => match.id === id);
-  const final = saved?.status === 'finalized';
+  const final = form.status === 'finalized';
+  const dateChanged = !!saved && saved.date !== form.date;
+  const rescheduling = dateChanged && !final;
+  const unassigned = form.result && unassignedResultEntries(form.result);
+  const pendingEntries = !!unassigned && (unassigned.counts.length > 0 || unassigned.keepers.length > 0);
   const visible = matches.filter((match) => !year || String(match.season) === year).slice().reverse();
   return <>
     <h1 className="page-title">{lineup ? 'Escalação' : 'Partidas'}</h1>
     <p className="page-description">{lineup ? 'Lista semanal do WhatsApp, montagem manual e força dos times.' : 'Registro, histórico e correções dos resultados.'}</p>
     <div className="match-layout">
       <Card className="management-card match-history">
-        <h2>Histórico de partidas</h2><Button onClick={reset}>Nova partida</Button>
+        <h2>Histórico de partidas</h2><Button disabled={pending} onClick={reset}>Nova partida</Button>
         <label>Temporada<select value={year} onChange={(e) => setYear(e.target.value)}><option value="">Todas</option>{seasons.map((season) => <option key={season}>{season}</option>)}</select></label>
-        <div className="record-list">{visible.map((match) => <button type="button" className={'history-item' + (match.id === id ? ' selected' : '')} key={match.id} onClick={() => open(match)}>
+        <div className="record-list">{visible.map((match) => <button type="button" disabled={pending} className={'history-item' + (match.id === id ? ' selected' : '')} key={match.id} onClick={() => open(match)}>
           <strong>{match.date.split('-').reverse().join('/')} · #{match.id}</strong><span>{statusLabel[match.status]} · {match.result?.composition.format ?? match.planned.format} × {match.result?.composition.format ?? match.planned.format}</span>
           {match.status === 'finalized' && match.result && <span>Placar {formatMatchScore(match.result)}</span>}
           {match.status === 'cancelled' && <span>{match.cancellation || 'Sem motivo informado'}</span>}
@@ -107,8 +140,13 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
       </Card>
       <Card className="management-card match-editor">
         <h2>{id ? 'Partida #' + id + ' · ' + statusLabel[saved?.status ?? form.status] : 'Nova partida'}</h2>
-        <label>Data local<input type="date" min="2027-01-01" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></label>
+        {id !== undefined && <Button variant="outline" disabled={pending} onClick={() => void reopen()}>Reabrir partida salva</Button>}
+        <label>Data local<input type="date" min="2027-01-01" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value, resetResult: undefined })} /></label>
         <p className="muted">Temporada {form.date.slice(0, 4) || '—'}. Altere a data para remarcar o mesmo registro.</p>
+        {rescheduling && <label className="check-label"><input type="checkbox" checked={form.resetResult ?? false}
+          onChange={(e) => setForm({ ...form, resetResult: e.target.checked })} />
+          Limpar o placar ao vivo e o resultado em preparação ao remarcar, se houver
+        </label>}
         <h3>Participantes confirmados pelo WhatsApp</h3>
         <p className="muted">Salve a preparação antes de cadastrar convidados em Jogadores e retorne para incluí-los na lista.</p>
         <label>Buscar na lista<input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nome ou apelido" /></label>
@@ -118,10 +156,12 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
             {playerName(player)}{!player.active && ' (inativo)'}</label>)}</div>
         <p>{form.selected.length} selecionados</p>
         <h3>Escalação planejada</h3>
-        <CompositionEditor prefix="planejado" composition={form.planned} players={players} selected={form.selected} onChange={(planned) => setForm({ ...form, planned })} />
+        <CompositionEditor key={editSession + ':' + form.requestKey + ':' + form.plannedEditVersion} prefix="planejado" composition={form.planned} players={players}
+          selected={form.selected} onChange={(planned) => setForm({ ...form, planned })} />
         <StrengthPanel preview={preview} /><RatingInfo model={preview?.model ?? null} />
         {!final && <DrawPanel key={id ?? form.requestKey} form={form} id={id} players={players} preview={preview}
-          onSuggestion={(planned, requested) => setForm((current) => current === requested ? { ...current, planned } : current)} />}
+          onSuggestion={(planned, requested) => setForm((current) => current === requested
+            ? { ...current, planned, plannedEditVersion: (current.plannedEditVersion ?? 0) + 1 } : current)} />}
         {saved?.published && <details className="info-panel"><summary>Escalação originalmente divulgada</summary>
           <p>{saved.published.date} · Modelo {saved.published.version} · {saved.published.composition.format} × {saved.published.composition.format}</p>
           {sides.map((side) => <div key={side}><strong>{defaultTeamNames[side]} · {saved.published?.strength[side].total?.toFixed(1) ?? '—'}</strong><p>{saved.published?.composition[side].players.map((id) => playerName(players.find((p) => p.id === id), id)).join(', ')}</p></div>)}
@@ -136,18 +176,23 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
         </div>}
         <hr />
         <h3>Registro de resultado</h3>
+        {rescheduling && <p className="muted">Salve a nova data antes de finalizar a partida.</p>}
         {form.result ? <>
-          <ResultEditor result={form.result} selected={form.selected} players={players} onChange={(result) => setForm({ ...form, result })} />
+          {saved && !final && !rescheduling && <Button variant="outline" disabled={pending}
+            onClick={() => void beginResult(true)}>{form.result.counts ? 'Recarregar placar ao vivo' : 'Conferir placar ao vivo'}</Button>}
+          <ResultEditor key={editSession} result={form.result} selected={form.selected} players={players} onChange={(result) => setForm({ ...form, result })} />
           <h3>Forças efetivas</h3><StrengthPanel preview={effectivePreview} teamNames={teamNamesFor(form.result)} />
           {final && <p className="muted">A correção é aplicada somente após finalização válida. O histórico posterior será recalculado.</p>}
-          <Button disabled={pending || (!!form.result.counts && !countsFit(form.result.counts, form.result.score, true))} onClick={() => void save('finalized')}>{final ? 'Concluir correção' : 'Finalizar partida'}</Button>
+          <Button disabled={pending || rescheduling || pendingEntries || (!!form.result.counts && !countsFit(form.result.counts, form.result.score, true))}
+            onClick={() => void save('finalized')}>{final ? 'Concluir correção' : 'Finalizar partida'}</Button>
         </> : <Button variant="outline" onClick={() => void beginResult()} disabled={pending}>Registrar resultado (inclusive retroativo)</Button>}
         {saved?.ratings.length ? <details className="info-panel"><summary>Ratings históricos</summary>
           {saved.ratings.map((rating) => <p key={rating.player}>{playerName(players.find((p) => p.id === rating.player), rating.player)} · {rating.before.toFixed(2)} → {rating.after.toFixed(2)} ({rating.appearances} partidas)</p>)}
           <p>Recalculado em {saved.recalculatedAt} · versão {saved.model?.version}</p></details> : null}
         <hr /><h3>Cancelamento / semana sem futebol</h3>
         <label>Motivo (opcional)<input value={form.cancellation} onChange={(e) => setForm({ ...form, cancellation: e.target.value })} /></label>
-        <Button disabled={pending} variant="outline" onClick={() => void save('cancelled')}>Cancelar partida</Button>
+        {dateChanged && <p className="muted">Salve a nova data ou volte à data salva antes de cancelar a partida.</p>}
+        <Button disabled={pending || dateChanged} variant="outline" onClick={() => void save('cancelled')}>Cancelar partida</Button>
         {error && <p role="alert" className="form-error">{error}</p>}{success && <p role="status" className="form-success">{success}</p>}
       </Card>
     </div>

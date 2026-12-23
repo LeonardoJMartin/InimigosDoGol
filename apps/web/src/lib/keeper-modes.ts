@@ -1,7 +1,5 @@
 import type { KeeperMode } from '@idg/shared';
 
-export const keeperModeLabels = { fixed: 'Goleiro fixo', rotation: 'Revezamento' };
-
-export function keeperModeForDisplay(mode: KeeperMode): keyof typeof keeperModeLabels {
-  return mode === 'rotation' ? 'rotation' : 'fixed';
-}
+export const keeperModeLabels: Record<KeeperMode, string> = {
+  fixed: 'Goleiro fixo', hired: 'Goleiro de aluguel', rotation: 'Revezamento',
+};

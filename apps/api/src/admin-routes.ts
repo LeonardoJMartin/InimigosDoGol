@@ -1,15 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Management } from './domain/service.js';
-import { DomainError, countChangeSchema, drawSchema, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
+import { DomainError, MatchConflict, countChangeSchema, drawSchema, matchRevision, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
 import { model } from './domain/rating.js';
 import { seasonData, seasonQuery } from './public-routes.js';
 
 const routeId = z.object({ id: z.coerce.number().int().positive() });
+const matchUpdate = matchSchema.extend({ revision: matchRevision });
 
 export function registerAdminRoutes(app: FastifyInstance, management: Management) {
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof z.ZodError) return reply.code(400).send({ message: error.issues.map((issue) => issue.path.join('.') + ' — ' + issue.message).join('; ') });
+    if (error instanceof MatchConflict) return reply.code(409).send({ message: error.message });
     if (error instanceof DomainError) return reply.code(400).send({ message: error.message });
     request.log.error(error);
     return reply.code(500).send({ message: 'Não foi possível concluir a operação.' });
@@ -23,7 +25,10 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   app.get('/api/admin/matches', () => management.matches());
   app.get('/api/admin/matches/:id', (request) => management.match(routeId.parse(request.params).id));
   app.post('/api/admin/matches', (request, reply) => reply.code(201).send(management.saveMatch(matchSchema.extend({ requestKey: z.uuid() }).parse(request.body))));
-  app.put('/api/admin/matches/:id', (request) => management.saveMatch(matchSchema.parse(request.body), routeId.parse(request.params).id));
+  app.put('/api/admin/matches/:id', (request) => {
+    const { revision, ...input } = matchUpdate.parse(request.body);
+    return management.saveMatch(input, routeId.parse(request.params).id, revision);
+  });
   app.post('/api/admin/preview', (request) => {
     const input = previewSchema.parse(request.body);
     const { strength, model, validMatches, drawAvailable } = management.preview(input.date, input.composition, input.id, input.effective);

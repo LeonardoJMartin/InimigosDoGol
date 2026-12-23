@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 
-const publicUrl = 'http://127.0.0.1:4173';
-const adminUrl = 'http://127.0.0.1:4174';
+import { localOrigin, ports } from './origins';
+
+const publicUrl = localOrigin(ports.public);
+const adminUrl = localOrigin(ports.admin);
 
 test('navegação pública, rota direta e troféus ocultos', async ({ page }) => {
   await page.goto(publicUrl);
@@ -104,10 +106,10 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
 });
 
 test('os dois pontos de entrada funcionam no servidor de desenvolvimento', async ({ page }) => {
-  await page.goto('http://127.0.0.1:4183');
+  await page.goto(localOrigin(ports.publicDev));
   await expect(page.getByRole('heading', { level: 1 })).toContainText('O futebol é amador. A resenha é profissional.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.goto('http://127.0.0.1:4184');
+  await page.goto(localOrigin(ports.adminDev));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Acesso à gestão');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
