@@ -7,7 +7,7 @@ import type { NavigationItem } from './components/shell';
 import './styles.css';
 import { PublicHome, LineupsPage, RankingsPage, PublicPlayersPage, PublicMatchesPage } from './public/pages';
 import { TrophiesPage } from './public/awards';
-import { api } from './management/api';
+import { api, poll } from './management/api';
 import { LivePage, useLiveMatches } from './components/goal-counter';
 
 const items: NavigationItem[] = [
@@ -22,19 +22,14 @@ const trophyItem: NavigationItem = { label: 'Troféus', path: '/trofeus', icon: 
 function PublicApp() {
   const { pathname, search } = useLocation();
   const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    let current = true;
-    let request = 0;
-    function refresh() {
-      const sequence = ++request;
-      void api<{ trophiesPublic: boolean }>('public/visibility').then((data) => { if (current && sequence === request) setVisible(data.trophiesPublic); })
-        .catch(() => { if (current && sequence === request) setVisible(false); });
+  useEffect(() => poll(5000, async (signal) => {
+    try {
+      const data = await api<{ trophiesPublic: boolean }>('public/visibility', 'GET', undefined, signal);
+      if (!signal.aborted) setVisible(data.trophiesPublic);
+    } catch {
+      if (signal.reason?.name !== 'AbortError') setVisible(false);
     }
-    refresh();
-    window.addEventListener('focus', refresh);
-    const timer = window.setInterval(refresh, 5000);
-    return () => { current = false; window.removeEventListener('focus', refresh); window.clearInterval(timer); };
-  }, [pathname, search]);
+  }), [pathname, search]);
   const live = useLiveMatches();
   const navigation = [...items];
   if (live.matches.length) navigation.splice(2, 0, { label: 'Placar ao vivo', path: '/ao-vivo', icon: Activity, description: 'Gols e assistências da partida.' });

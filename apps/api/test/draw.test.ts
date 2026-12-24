@@ -1,3 +1,4 @@
+import { historicalMatch } from './historical-match.js';
 import { describe, expect, it } from 'vitest';
 import type { Composition, DrawRequest, Player, Result } from '@idg/shared';
 import { openDatabase } from '../src/db/client.js';
@@ -203,7 +204,8 @@ describe('Sugestão inteligente', () => {
         B: { players: [1, 5, 6, 7, 8], mode: 'fixed', keeper: 1 } };
       match.result.participants[0] = { player: 1, sides: ['A', 'B'], reference: 'A', role: 'keeper' };
       match.result.keepers = (['A', 'B'] as const).map((side) => ({ player: 1, side, minutes: 30, full: false }));
-      management.saveMatch(match);
+      historicalMatch(db, management, match);
+      expect(statistics(management.players(), management.matches(), 2027).trophyMetrics.get(1)?.lineGames).toBe(0);
       const first = management.calibration();
       expect(first.validMatches).toBe(1);
       expect(first.metrics.balanced.count).toBe(1);

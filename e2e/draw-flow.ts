@@ -132,8 +132,7 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
     .toMatchObject({ mode: 'hired', keeper: locked.id });
   await page.getByRole('button', { name: 'Registrar resultado (inclusive retroativo)' }).click();
   await expect(page.getByLabel('efetivo - ' + locked.name + ' · #' + locked.id).locator('option[value="AB"]')).toHaveCount(0);
-  await expect(page.locator('.participation-row').filter({ hasText: locked.name }).getByLabel('Função predominante')).toBeDisabled();
-  await page.getByRole('button', { name: 'Adicionar atuação no gol' }).click();
-  await expect(page.getByRole('group', { name: 'Atuação 1', exact: true }).getByLabel('Time').locator('option')).toHaveCount(1);
+  await expect(page.getByLabel('Função predominante')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Adicionar atuação no gol' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }

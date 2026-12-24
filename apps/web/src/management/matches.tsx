@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { Composition, Match, MatchInput, MatchStatus, Player, Preview } from '@idg/shared';
 import { CalibrationPanel } from './calibration';
-import { api, message } from './api';
+import { api, CreationConflict, message } from './api';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { CompositionEditor, DrawPanel, type DrawHistory, freshComposition, sides, StrengthPanel } from './composition';
 import { playerName, RatingInfo } from './players';
 import { importLiveResult, initialResult, ResultEditor, unassignedResultEntries } from './result';
-import { countsFit } from '../components/goal-counter';
+import { countScore, countsFit } from '../components/goal-counter';
 import { defaultTeamNames, formatMatchScore, teamNamesFor } from '../lib/team-names';
 
 const statusLabel: Record<MatchStatus, string> = { draft: 'Em preparação', confirmed: 'Confirmada', finalized: 'Finalizada', cancelled: 'Cancelada' };
@@ -55,16 +55,14 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     return () => { current = false; };
   }, [form.date, form.planned, id]);
   const actual = form.result?.composition;
-  const participants = form.result?.participants;
   useEffect(() => {
     let current = true;
     if (!actual || !form.date || Number(form.date.slice(0, 4)) < 2027) return;
     setEffectivePreview(null);
-    const keeperRoles = participants?.filter((entry) => entry.role === 'keeper').map((entry) => entry.player);
-    void api<Preview>('admin/preview', 'POST', { date: form.date, composition: actual, id, effective: true, keeperRoles })
+    void api<Preview>('admin/preview', 'POST', { date: form.date, composition: actual, id, effective: true })
       .then((result) => { if (current) setEffectivePreview(result); }).catch((failure: unknown) => { if (current) setError(message(failure)); });
     return () => { current = false; };
-  }, [form.date, actual, participants, id]);
+  }, [form.date, actual, id]);
   function reset() { setId(undefined); setForm(blank()); setError(''); setSuccess(''); }
   function open(match: Match, drawHistory?: DrawHistory) {
     setId(match.id); setForm({ ...editable(match), drawHistory }); setEditSession((session) => session + 1); setError(''); setSuccess('');
@@ -118,15 +116,45 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     } catch (failure) { setError(message(failure)); }
     finally { setPending(false); }
   }
+  // Uma criação recuperada que já teve edições só pode ser gravada após reabrir
+  // o conteúdo correspondente à revisão salva.
+  const needsReopen = id !== undefined && form.revision === undefined;
+  const blocked = pending || needsReopen;
   async function save(status: MatchStatus) {
+    if (blocked) return;
     setError(''); setSuccess(''); setPending(true);
     try {
       const input = { ...form, status };
+      if (status === 'cancelled' && id) {
+        const latest = await api<Match>('admin/matches/' + id);
+        if (latest.revision !== form.revision) throw new Error('A partida foi alterada. Reabra a partida salva antes de cancelar.');
+        const counts = latest.liveCounts ?? [];
+        const warning = counts.length
+          ? 'O placar ao vivo está em ' + countScore(counts, 'A') + ' × ' + countScore(counts, 'B') + '. Os lançamentos serão apagados.'
+          : latest.status === 'finalized' ? 'O resultado sairá das estatísticas e os ratings serão recalculados.' : '';
+        if (!window.confirm('Cancelar a partida #' + id + '? ' + warning)) return;
+        input.cancelCounts = counts;
+      }
       delete input.plannedEditVersion;
       delete input.drawHistory;
       const match = await api<Match>('admin/matches' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', input);
       open(match, form.drawHistory); setSuccess('Partida salva. ' + statusLabel[match.status] + '.'); window.dispatchEvent(new Event('live-updated')); await refresh();
-    } catch (failure) { setError(message(failure)); } finally { setPending(false); }
+    } catch (failure) {
+      setError(message(failure));
+      if (failure instanceof CreationConflict) {
+        const existing = await api<Match>('admin/matches/' + failure.matchId).catch(() => null);
+        if (existing && existing.requestKey === form.requestKey) {
+          setMatches((current) => [...current.filter((entry) => entry.id !== existing.id), existing]);
+          setId(existing.id);
+          if (existing.revision !== 0) {
+            setError('A partida #' + existing.id + ' foi alterada após a criação. Suas edições continuam no formulário. Reabra a partida salva antes de gravar.');
+            return;
+          }
+          setForm((current) => ({ ...current, revision: existing.revision, status: existing.status }));
+          setError(failure.message + ' Suas edições continuam no formulário. Compare com o histórico antes de salvar.');
+        }
+      }
+    } finally { setPending(false); }
   }
   const saved = matches.find((match) => match.id === id);
   const final = form.status === 'finalized';
@@ -134,7 +162,8 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const rescheduling = dateChanged && !final;
   const withoutTeam = form.selected.filter((player) => !sides.some((side) => form.planned[side].players.includes(player))).length;
   const unassigned = form.result && unassignedResultEntries(form.result);
-  const pendingEntries = !!unassigned && (unassigned.counts.length > 0 || unassigned.keepers.length > 0);
+  const pendingEntries = !!unassigned && (unassigned.counts.length > 0 || unassigned.keepers.length > 0 ||
+    sides.some((side) => actual?.[side].mode !== 'rotation' && actual?.[side].keeper === null));
   const visible = matches.filter((match) => !year || String(match.season) === year).slice().reverse();
   return <>
     <h1 className="page-title">{lineup ? 'Escalação' : 'Partidas'}</h1>
@@ -152,6 +181,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
       </Card>
       <Card className="management-card match-editor">
         <h2>{id ? 'Partida #' + id + ' · ' + statusLabel[saved?.status ?? form.status] : 'Nova partida'}</h2>
+        {needsReopen && <p className="form-error">Há alterações de outra tela. Reabra a partida salva para continuar.</p>}
         {id !== undefined && <Button variant="outline" disabled={pending} onClick={() => void reopen()}>Reabrir partida salva</Button>}
         <label>Data local<input type="date" min="2027-01-01" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value, resetResult: undefined })} /></label>
         <p className="muted">Temporada {form.date.slice(0, 4) || '—'}. Altere a data para remarcar o mesmo registro.</p>
@@ -183,28 +213,28 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
           {sides.map((side) => <p key={side}>{defaultTeamNames[side]} · {saved.lastPublished?.strength[side].total?.toFixed(1)} · {saved.lastPublished?.composition[side].players.map((id) => playerName(players.find((p) => p.id === id), id)).join(', ')}</p>)}
         </details>}
         {!final && <div className="row">
-          <Button disabled={pending} variant="outline" onClick={() => void save('draft')}>Salvar preparação</Button>
-          <Button disabled={pending || withoutTeam > 0} onClick={() => void save('confirmed')}>Confirmar escalação</Button>
+          <Button disabled={blocked} variant="outline" onClick={() => void save('draft')}>Salvar preparação</Button>
+          <Button disabled={blocked || withoutTeam > 0} onClick={() => void save('confirmed')}>Confirmar escalação</Button>
         </div>}
         <hr />
         <h3>Registro de resultado</h3>
         {rescheduling && <p className="muted">Salve a nova data antes de finalizar a partida.</p>}
         {form.result ? <>
-          {saved && !final && !rescheduling && <Button variant="outline" disabled={pending}
+          {saved && !final && !rescheduling && <Button variant="outline" disabled={blocked}
             onClick={() => void beginResult(true)}>{form.result.counts ? 'Recarregar placar ao vivo' : 'Conferir placar ao vivo'}</Button>}
-          <ResultEditor key={editSession} result={form.result} selected={form.selected} players={editingRoster(players, final ? saved?.result?.composition : undefined)} onChange={(result) => setForm({ ...form, result })} />
+          <ResultEditor key={editSession} provisional={form.status === 'draft' || form.status === 'confirmed'} result={form.result} selected={form.selected} players={editingRoster(players, final ? saved?.result?.composition : undefined)} onChange={(result) => setForm({ ...form, result })} />
           <h3>Forças efetivas</h3><StrengthPanel preview={effectivePreview} teamNames={teamNamesFor(form.result)} />
           {final && <p className="muted">A correção é aplicada somente após finalização válida. O histórico posterior será recalculado.</p>}
-          <Button disabled={pending || rescheduling || pendingEntries || (!!form.result.counts && !countsFit(form.result.counts, form.result.score, true))}
+          <Button disabled={blocked || rescheduling || pendingEntries || (!!form.result.counts && !countsFit(form.result.counts, form.result.score, true))}
             onClick={() => void save('finalized')}>{final ? 'Concluir correção' : 'Finalizar partida'}</Button>
-        </> : <Button variant="outline" onClick={() => void beginResult()} disabled={pending}>Registrar resultado (inclusive retroativo)</Button>}
+        </> : <Button variant="outline" onClick={() => void beginResult()} disabled={blocked}>Registrar resultado (inclusive retroativo)</Button>}
         {saved?.ratings.length ? <details className="info-panel"><summary>Ratings históricos</summary>
           {saved.ratings.map((rating) => <p key={rating.player}>{playerName(players.find((p) => p.id === rating.player), rating.player)} · {rating.before.toFixed(2)} → {rating.after.toFixed(2)} ({rating.appearances} partidas)</p>)}
           <p>Recalculado em {saved.recalculatedAt} · versão {saved.model?.version}</p></details> : null}
         <hr /><h3>Cancelamento / semana sem futebol</h3>
         <label>Motivo (opcional)<input value={form.cancellation} onChange={(e) => setForm({ ...form, cancellation: e.target.value })} /></label>
         {dateChanged && <p className="muted">Salve a nova data ou volte à data salva antes de cancelar a partida.</p>}
-        <Button disabled={pending || dateChanged} variant="outline" onClick={() => void save('cancelled')}>Cancelar partida</Button>
+        <Button disabled={blocked || dateChanged} variant="outline" onClick={() => void save('cancelled')}>Cancelar partida</Button>
         {error && <p role="alert" className="form-error">{error}</p>}{success && <p role="status" className="form-success">{success}</p>}
       </Card>
     </div>

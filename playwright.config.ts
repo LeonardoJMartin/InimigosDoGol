@@ -1,9 +1,22 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, rmSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import { localOrigin, ports } from './e2e/origins';
 
 const apiTarget = localOrigin(ports.api);
 const proxyEnv = { API_PROXY_TARGET: apiTarget };
-const databasePath = '../../data/e2e-' + process.pid + '.sqlite';
+const directory = join(tmpdir(), 'idg-e2e-' + randomUUID());
+const databasePath = join(directory, 'test.sqlite');
+// No encerramento do runner os servidores já liberaram o SQLite.
+process.once('exit', () => {
+  if (!existsSync(directory)) return;
+  try {
+    for (const suffix of ['', '-shm', '-wal', '-journal']) rmSync(databasePath + suffix, { force: true });
+    rmdirSync(directory);
+  } catch (error) { console.warn('Falha ao limpar o banco temporário de teste.', error); }
+});
 
 export default defineConfig({
   testDir: './e2e',

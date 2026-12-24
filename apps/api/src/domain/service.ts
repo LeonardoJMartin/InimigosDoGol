@@ -1,4 +1,5 @@
-import { asc, eq } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { asc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { CalibrationStatus, Composition, DrawRequest, Match, MatchInput, LiveMatch, CountField, PlayerCount, Side, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
 import { matches, matchPlayers, players, ratingHistory, seasons, settings } from '../db/schema.js';
@@ -86,6 +87,16 @@ export class Management {
     return { trophiesPublic: this.trophiesPublic() };
   }
 
+  publicPlayers() {
+    return this.db.select({ ...getTableColumns(players),
+      photo: sql<string>`case when ${players.photo} like 'data:%' then '/api/public/players/' || ${players.id} || '/photo' else ${players.photo} end`,
+    }).from(players).orderBy(asc(players.name), asc(players.id)).all().map(playerView);
+  }
+
+  photo(id: number) {
+    return this.db.select({ photo: players.photo }).from(players).where(eq(players.id, id)).get()?.photo;
+  }
+
   players() { return this.db.select().from(players).orderBy(asc(players.name), asc(players.id)).all().map(playerView); }
 
   savePlayer(input: PlayerInput, id?: number) {
@@ -106,10 +117,21 @@ export class Management {
 
   private ordered() { return this.db.select().from(matches).orderBy(asc(matches.date), asc(matches.id)).all(); }
 
-  private detail(row: MatchRow): Match {
-    return { ...row, requestKey: row.requestKey ?? undefined, ratings: this.db.select().from(ratingHistory).where(eq(ratingHistory.matchId, row.id)).all().map((r) => r.snapshot) };
+  private detail(row: MatchRow, ratings?: RatingSnapshot[]): Match {
+    const record: Omit<MatchRow, 'creationHash'> & { creationHash?: string | null } = { ...row };
+    delete record.creationHash;
+    return { ...record, requestKey: row.requestKey ?? undefined, ratings: ratings ??
+      this.db.select().from(ratingHistory).where(eq(ratingHistory.matchId, row.id)).all().map((r) => r.snapshot) };
   }
-  matches() { return this.ordered().map((row) => this.detail(row)); }
+  matches() {
+    const history = new Map<number, RatingSnapshot[]>();
+    for (const row of this.db.select().from(ratingHistory).orderBy(asc(ratingHistory.matchId), asc(ratingHistory.playerId)).all()) {
+      const ratings = history.get(row.matchId) ?? [];
+      ratings.push(row.snapshot);
+      history.set(row.matchId, ratings);
+    }
+    return this.ordered().map((row) => this.detail(row, history.get(row.id) ?? []));
+  }
   match(id: number) {
     const row = this.db.select().from(matches).where(eq(matches.id, id)).get();
     if (!row) throw new DomainError('Partida não encontrada.');
@@ -117,12 +139,15 @@ export class Management {
   }
 
   liveMatches(): LiveMatch[] {
-    const roster = this.players();
-    return this.ordered().filter((row) => row.status === 'confirmed').map((row) => ({
-      id: row.id, revision: row.revision, date: row.date, composition: row.planned, counts: row.liveCounts,
-      players: roster.filter((p) => row.planned.A.players.includes(p.id) || row.planned.B.players.includes(p.id))
-        .map(({ id, name, nickname }) => ({ id, name, nickname })),
-    }));
+    const confirmed = this.db.select({ id: matches.id, revision: matches.revision, date: matches.date,
+      composition: matches.planned, counts: matches.liveCounts }).from(matches)
+      .where(eq(matches.status, 'confirmed')).orderBy(asc(matches.date), asc(matches.id)).all();
+    if (!confirmed.length) return [];
+    const ids = new Set(confirmed.flatMap(({ composition }) => [...composition.A.players, ...composition.B.players]));
+    const roster = this.db.select({ id: players.id, name: players.name, nickname: players.nickname })
+      .from(players).where(inArray(players.id, [...ids])).all();
+    return confirmed.map((match) => ({ ...match, players: roster.filter(({ id }) =>
+      match.composition.A.players.includes(id) || match.composition.B.players.includes(id)) }));
   }
   changeLiveCount(id: number, change: { revision: number; side: Side; player: number; field: CountField; delta: 1 | -1 }) {
     return this.db.transaction(() => {
@@ -148,7 +173,7 @@ export class Management {
     const state = initialPlayers(playerRows);
     const recent = new Map<number, number[]>();
     const recentResults: NonNullable<Match['result']>[] = [];
-    const minutes = new Map<number, number>();
+    const keeperGames = new Map<number, number>();
     const formats = { 4: { goals: 0, games: 0 }, 5: { goals: 0, games: 0 } };
     const roles = new Map<number, Record<Role, number>>();
     const savedOpenings = new Map(this.db.select().from(ratingHistory).all()
@@ -182,7 +207,7 @@ export class Management {
       const average = expectedGoals(sample.goals, sample.games);
       const snapshots: RatingSnapshot[] = result.participants.map((participant) => {
         const player = preMatch.get(participant.player)!;
-        const snapshot = evaluate(result, participant, teams, player, recent.get(player.id) ?? [], average, minutes.get(player.id));
+        const snapshot = evaluate(result, participant, teams, player, recent.get(player.id) ?? [], average, keeperGames.get(player.id));
         return { ...snapshot, ...(openings.has(player.id) ? { openingActiveIds: openings.get(player.id) } : {}) };
       });
       sample.goals += result.score.A + result.score.B;
@@ -196,7 +221,10 @@ export class Management {
       }
       for (const snapshot of snapshots) {
         const player = state.get(snapshot.player)!;
-        if (snapshot.keeperMinutes) minutes.set(player.id, (minutes.get(player.id) ?? 0) + snapshot.keeperMinutes);
+        if (snapshot.keeperMinutes) {
+          // Apenas medições antigas podem representar uma fração de jogo.
+          keeperGames.set(player.id, (keeperGames.get(player.id) ?? 0) + snapshot.keeperMinutes / 60);
+        }
         const history = [...(recent.get(player.id) ?? []), snapshot.performance].slice(-model.recentGames);
         recent.set(player.id, history);
         state.set(player.id, { ...player, rating: snapshot.after, appearances: snapshot.appearances,
@@ -220,13 +248,15 @@ export class Management {
     return { state, count, opening, recentResults, roles, savedOpenings, historical };
   }
 
-  preview(date: string, composition: Composition, id?: number, effective = false, keeperRoles?: number[]) {
+  preview(date: string, composition: Composition, id?: number, effective = false) {
     const { state, count, opening, roles, savedOpenings, historical } = this.replay({ date, id: id ?? Number.MAX_SAFE_INTEGER });
     validateComposition(composition, [...state.keys()], false, effective);
     const previous = effective ? historical?.result?.composition : historical?.planned;
-    validateHiredKeepers(composition, hiredIds(state, previous), effective ? keeperRoles : undefined);
+    validateHiredKeepers(composition, hiredIds(state, previous));
     const role = (player: number): Role => {
-      if (effective && keeperRoles) return keeperRoles.includes(player) ? 'keeper' : 'line';
+      if (effective && historical?.result?.keepers.some((entry) => entry.player === player && !entry.full)) {
+        return historical.result.participants.find((entry) => entry.player === player)?.role ?? 'line';
+      }
       return composition.A.keeper === player || composition.B.keeper === player ? 'keeper' : 'line';
     };
     const seeded = withOpeningRatings(state, opening, role);
@@ -247,8 +277,14 @@ export class Management {
 
   saveMatch(input: MatchInput, id?: number, expectedRevision?: number) {
     return this.db.transaction(() => {
-      if (id === undefined && input.requestKey) {
+      // A chave identifica a criação original, mesmo após edições posteriores.
+      const creationHash = id === undefined && input.requestKey
+        ? createHash('sha256').update(JSON.stringify(input)).digest('hex') : undefined;
+      if (creationHash && input.requestKey) {
         const existing = this.db.select().from(matches).where(eq(matches.requestKey, input.requestKey)).get();
+        if (existing && existing.creationHash !== creationHash) {
+          throw new MatchConflict('A partida #' + existing.id + ' já foi criada com outros dados. Confira a versão salva antes de aplicar as alterações.', existing.id);
+        }
         if (existing) return this.detail(existing);
       }
       const previous = id === undefined ? undefined : this.match(id);
@@ -264,7 +300,10 @@ export class Management {
       }
       const rescheduled = dateChanged && (input.status === 'draft' || input.status === 'confirmed');
       const currentCounts = previous?.liveCounts ?? [];
-      const { resetResult, ...matchInput } = input;
+      const { resetResult, cancelCounts, ...matchInput } = input;
+      if (input.status === 'cancelled' && !sameCounts(cancelCounts ?? [], currentCounts)) {
+        throw new MatchConflict('O placar ao vivo mudou. Confira os totais e confirme novamente o cancelamento.');
+      }
       if (rescheduled && (currentCounts.length || previous.result || input.result)) {
         if (!resetResult) throw new MatchConflict('Confirme a limpeza do placar ao vivo e do resultado em preparação para remarcar.');
         matchInput.result = null;
@@ -299,12 +338,12 @@ export class Management {
       const liveCounts = !rescheduled && ['confirmed', 'draft'].includes(normalized.status) ? currentCounts : [];
       if (normalized.status === 'confirmed' && liveCounts.length) validateCounts(liveCounts, normalized.planned, { A: countedScore(liveCounts, 'A'), B: countedScore(liveCounts, 'B') });
       const revision = previous ? previous.revision + 1 : 0;
-      const values = { ...normalized, revision, liveCounts, requestKey: previous?.requestKey ?? normalized.requestKey, season };
-      const saved = id === undefined ? this.db.insert(matches).values(values).returning().get() :
+      const values = { ...normalized, revision, liveCounts, requestKey: previous ? previous.requestKey : normalized.requestKey, season };
+      const saved = id === undefined ? this.db.insert(matches).values({ ...values, creationHash }).returning().get() :
         this.db.update(matches).set(values).where(eq(matches.id, id)).returning().get()!;
       this.db.delete(matchPlayers).where(eq(matchPlayers.matchId, saved.id)).run();
       if (normalized.selected.length) this.db.insert(matchPlayers).values(normalized.selected.map((playerId) => ({ matchId: saved.id, playerId }))).run();
-      if (normalized.status === 'confirmed' && (!saved.lastPublished || saved.lastPublished.date !== saved.date || JSON.stringify(saved.lastPublished.composition) !== JSON.stringify(normalized.planned))) {
+      if (normalized.status === 'confirmed') {
         const preview = this.preview(saved.date, normalized.planned, saved.id);
         const publication = { composition: normalized.planned, strength: preview.strength, version: model.version, date: saved.date,
           ratings: preview.players.filter((p) => normalized.selected.includes(p.id)).map((p) => ({ ...p, photo: '' })), parameters: model };

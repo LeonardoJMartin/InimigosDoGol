@@ -11,7 +11,7 @@ const matchUpdate = matchSchema.extend({ revision: matchRevision });
 export function registerAdminRoutes(app: FastifyInstance, management: Management) {
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof z.ZodError) return reply.code(400).send({ message: error.issues.map((issue) => issue.path.join('.') + ' — ' + issue.message).join('; ') });
-    if (error instanceof MatchConflict) return reply.code(409).send({ message: error.message });
+    if (error instanceof MatchConflict) return reply.code(409).send({ message: error.message, matchId: error.matchId });
     if (error instanceof DomainError) return reply.code(400).send({ message: error.message });
     request.log.error(error);
     return reply.code(500).send({ message: 'Não foi possível concluir a operação.' });
@@ -31,7 +31,7 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   });
   app.post('/api/admin/preview', (request) => {
     const input = previewSchema.parse(request.body);
-    const { strength, model, validMatches, drawAvailable } = management.preview(input.date, input.composition, input.id, input.effective, input.keeperRoles);
+    const { strength, model, validMatches, drawAvailable } = management.preview(input.date, input.composition, input.id, input.effective);
     return { strength, model, validMatches, drawAvailable };
   });
   app.get('/api/admin/calibration', () => management.calibration());

@@ -3,7 +3,7 @@ import { Navigate } from 'react-router-dom';
 import type { Composition, CountField, LiveMatch, PlayerCount, Side, TeamNames } from '@idg/shared';
 import { Card } from './ui/card';
 import { Button } from './ui/button';
-import { api, message } from '../management/api';
+import { api, message, poll } from '../management/api';
 import { defaultTeamNames } from '../lib/team-names';
 
 const sides = ['A', 'B'] as const;
@@ -30,6 +30,7 @@ export function GoalCounter({ composition, counts, players, names = defaultTeamN
   composition: Composition; counts: PlayerCount[]; players: Roster; names?: TeamNames; score?: Record<Side, number>;
   onAdjust?: (side: Side, player: number, field: CountField, delta: 1 | -1) => void; pending?: boolean;
 }) {
+  const namesById = new Map(players.map((p) => [p.id, p.nickname || p.name]));
   function canAdjust(side: Side, player: number, field: CountField, delta: number) {
     if (score && delta === -1) return (counts.find((row) => row.side === side && row.player === player)?.[field] ?? 0) > 0;
     const next = adjustCount(counts, side, player, field, delta);
@@ -42,8 +43,9 @@ export function GoalCounter({ composition, counts, players, names = defaultTeamN
     <div className="counter-grid">
       <span>Jogador</span>{fields.map(({ label }) => <span key={label}>{label}</span>)}
       {composition[side].players.map((id) => {
-        const player = players.find((p) => p.id === id);
-        const name = player?.nickname || player?.name || '#' + id;
+        const label = namesById.get(id);
+        const duplicate = composition[side].players.some((other) => other !== id && namesById.get(other) === label);
+        const name = !label ? '#' + id : duplicate ? label + ' · #' + id : label;
         const row = counts.find((entry) => entry.side === side && entry.player === id) ?? empty(side, id);
         return <div className="counter-player" key={id}>
           <strong>{name}</strong>
@@ -66,36 +68,38 @@ export function useLiveMatches(admin = false) {
   const sequence = useRef(0);
   const changing = useRef(false);
   const path = admin ? 'admin/live' : 'public/live';
-  useEffect(() => {
-    let active = true;
-    function refresh() {
-      if (changing.current) return;
-      const request = ++sequence.current;
-      void api<LiveMatch[]>(path).then((data) => {
-        if (active && request === sequence.current) { setMatches(data); setError(''); setLoaded(true); }
-      }).catch((failure: unknown) => { if (active && request === sequence.current) setError(message(failure)); });
+  const [updated, setUpdated] = useState<Date>();
+  useEffect(() => poll(3000, async (signal) => {
+    if (changing.current) return;
+    const request = sequence.current;
+    try {
+      const data = await api<LiveMatch[]>(path, 'GET', undefined, signal);
+      if (!signal.aborted && request === sequence.current) {
+        setMatches(data); setError(''); setLoaded(true); setUpdated(new Date());
+      }
+    } catch (failure) {
+      if (request === sequence.current && signal.reason?.name !== 'AbortError') {
+        setError(signal.aborted ? 'O placar demorou a responder. Tentando novamente…' : message(failure));
+      }
     }
-    refresh();
-    window.addEventListener('focus', refresh);
-    window.addEventListener('live-updated', refresh);
-    const timer = window.setInterval(refresh, 3000);
-    return () => { active = false; window.removeEventListener('focus', refresh); window.removeEventListener('live-updated', refresh); window.clearInterval(timer); };
-  }, [path]);
+  }, 'live-updated'), [path]);
   async function adjust({ id, revision }: LiveMatch, side: Side, player: number, field: CountField, delta: 1 | -1) {
     if (!admin || changing.current) return;
     changing.current = true; ++sequence.current; setPending(true); setError('');
     try {
       const match = await api<LiveMatch>('admin/live/' + id, 'POST', { revision, side, player, field, delta });
+      setUpdated(new Date());
       setMatches((current) => current.map((entry) => entry.id === id ? match : entry));
     } catch (failure) { setError(message(failure)); }
     finally { changing.current = false; setPending(false); }
   }
-  return { matches, error, pending, adjust, loaded };
+  return { matches, error, pending, adjust, loaded, updated };
 }
 export function LivePage({ live, admin = false }: { live: ReturnType<typeof useLiveMatches>; admin?: boolean }) {
   if (live.loaded && !live.matches.length) return <Navigate to="/" replace />;
   if (!live.loaded && !live.error) return <p role="status">Carregando placar.</p>;
   return <><h1 className="page-title">Placar ao vivo</h1><p className="page-description">{admin ? 'Registre os gols antes das assistências. Para corrigir, diminua primeiro as assistências quando necessário.' : 'Acompanhe os gols e as assistências registrados pela gestão.'}</p>
+    {live.updated && <p className="muted">Última atualização às {live.updated.toLocaleTimeString('pt-BR')}</p>}
     {live.error && <p role="alert" className="form-error">{live.error}</p>}
     <div className="public-stack">{live.matches.map((match) => <Card className="management-card" key={match.id}>
       <h2>{match.date.split('-').reverse().join('/')}</h2>

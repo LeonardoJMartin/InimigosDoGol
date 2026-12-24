@@ -9,7 +9,7 @@ export const model = {
   learningRate: .18, provisionalRate: .35, recentWeight: .4, expectationScale: 50,
   lineBaseline: 50, drawTolerance: .25,
   keeperCalibration: { initialGoals: 5, priorMatches: 4, opponentAdjustment: .01, priorMinutes: 240, maxMinutes: 600 },
-  explanation: 'Resultado ajustado pela expectativa (60%), saldo limitado a ±5 (20%) e desempenho individual (20%). Gols e assistências partem de 50 e atingem 100 com três de cada. No gol, comparam-se gols esperados e sofridos por 60 minutos, ponderando o tempo medido. Dados insuficientes são neutros. O rating geral usa 60% do desempenho atual e 40% da média dos últimos cinco, incluindo o atual. Taxa de 35% nas cinco primeiras partidas e 18% depois.',
+  explanation: 'Resultado ajustado pela expectativa (60%), saldo limitado a ±5 (20%) e desempenho individual (20%). Gols e assistências partem de 50 e atingem 100 com três de cada. Goleiros fixos são avaliados pelos gols esperados e sofridos na partida. No revezamento, todos são avaliados na linha. O rating geral usa 60% do desempenho atual e 40% da média dos últimos cinco, incluindo o atual. Taxa de 35% nas cinco primeiras partidas e 18% depois.',
 } satisfies RatingModel;
 export const sides: Side[] = ['A', 'B'];
 export const opposite = (side: Side): Side => side === 'A' ? 'B' : 'A';
@@ -45,11 +45,11 @@ export function keeperMeasurement(result: Result, entry: KeeperAppearance) {
   const goals = result.goals.filter((goal) => goal.side === opponent);
   const conceded = entry.full ? result.score[opponent] : goals.filter((goal) => goal.concededBy === entry.player).length;
   // Sem atribuição, incluir só os jogos sem gols enviesaria as médias e o rating.
-  const measured = entry.full || (result.counts === undefined && goals.every((goal) => goal.concededBy !== null));
-  return { conceded, minutes, measuredMinutes: measured ? minutes : null };
+  const attributionComplete = entry.full || (result.counts === undefined && goals.every((goal) => goal.concededBy !== null));
+  return { conceded, minutes, attributionComplete, measuredMinutes: attributionComplete ? minutes : null };
 }
 
-function keeperPerformance(result: Result, player: Participation, teams: MatchStrength, average: number) {
+function historicalKeeperPerformance(result: Result, player: Participation, teams: MatchStrength, average: number) {
   let minutes = 0, expected = 0, conceded = 0;
   for (const entry of result.keepers) {
     if (entry.player !== player.player) continue;
@@ -63,7 +63,17 @@ function keeperPerformance(result: Result, player: Participation, teams: MatchSt
   }
   if (!minutes) return null;
   const score = clamp(50 + (expected - conceded) * 60 / minutes * 50 / model.concededScale);
-  return { minutes, expected, score };
+  return { minutes, games: minutes / 60, expected, score };
+}
+
+function keeperPerformance(result: Result, player: Participation, teams: MatchStrength, average: number) {
+  const entry = result.keepers.find((keeper) => keeper.player === player.player);
+  if (!entry) return null;
+  if (!entry.full) return historicalKeeperPerformance(result, player, teams, average);
+  const opponent = opposite(entry.side);
+  const attack = (teams[opponent].line ?? model.initial) - model.initial;
+  const expected = average * (1 + attack * model.keeperCalibration.opponentAdjustment);
+  return { minutes: 60, games: 1, expected, score: clamp(50 + (expected - result.score[opponent]) * 50 / model.concededScale) };
 }
 
 export function expectedResult(difference: number, scale: number) {
@@ -71,7 +81,7 @@ export function expectedResult(difference: number, scale: number) {
 }
 
 export function evaluate(result: Result, player: Participation, teams: MatchStrength, previous: Player, recent: number[],
-  average = model.keeperCalibration.initialGoals, priorMinutes = 0) {
+  average = model.keeperCalibration.initialGoals, priorKeeperGames = 0) {
   const side = player.reference;
   const margin = result.score[side] - result.score[opposite(side)];
   const actual = margin > 0 ? 100 : margin < 0 ? 0 : 50;
@@ -81,7 +91,7 @@ export function evaluate(result: Result, player: Participation, teams: MatchStre
   const goals = result.counts ? result.counts.filter((row) => row.player === player.player).reduce((sum, row) => sum + row.goals, 0) : result.goals.filter((goal) => !goal.own && goal.author === player.player).length;
   const assists = result.counts ? result.counts.filter((row) => row.player === player.player).reduce((sum, row) => sum + row.assists, 0) : result.goals.filter((goal) => !goal.own && goal.assist === player.player).length;
   const keeper = keeperPerformance(result, player, teams, average);
-  const keeperComponent = keeper ? 50 + (keeper.score - 50) * keeper.minutes / 60 : 50;
+  const keeperComponent = keeper ? 50 + (keeper.score - 50) * keeper.games : 50;
   const contribution = (count: number, target: number) => clamp(model.lineBaseline + (100 - model.lineBaseline) * count / target);
   const individual = player.role === 'keeper' ? keeperComponent * model.weights.individual :
     contribution(goals, model.goalsTarget) * model.weights.lineGoal + contribution(assists, model.assistsTarget) * model.weights.lineAssist;
@@ -99,7 +109,8 @@ export function evaluate(result: Result, player: Participation, teams: MatchStre
   // A força coletiva do revezamento continua fixa, sem depender de quem iniciou no gol.
   if (keeper) {
     const calibration = model.keeperCalibration;
-    const keeperRate = keeper.minutes / Math.min(calibration.maxMinutes, calibration.priorMinutes + priorMinutes + keeper.minutes);
+    // O contrato 1.2.1 guarda os limites equivalentes a 4 e 10 jogos em minutos.
+    const keeperRate = keeper.games / Math.min(calibration.maxMinutes / 60, calibration.priorMinutes / 60 + priorKeeperGames + keeper.games);
     const update = (mode: Team['mode']) => {
       const before = previous.keeperByMode?.[mode] ?? (mode === teamMode ? keeperBefore : model.keeperReferences[mode]);
       return clamp(before + keeperRate * (keeper.score - before));

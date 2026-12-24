@@ -68,6 +68,7 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
   const hired = new Set(players.filter((player) => player.hired).map((player) => player.id));
   const conflicts = (id: number, side: Side) => hired.has(id) &&
     composition[side].players.some((other) => other !== id && hired.has(other));
+  const integral = (id: number) => sides.some((side) => composition[side].keeper === id);
   function assignments(id: number, values: Side[]) {
     if (values.some((side) => conflicts(id, side)) || (hired.has(id) && values.length > 1)) return;
     const next = { ...composition };
@@ -112,7 +113,7 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
       const assigned = sides.filter((side) => composition[side].players.includes(id));
       return <label key={id} className="assignment">{playerName(players.find((p) => p.id === id), id)}
         <select aria-label={prefix + ' - ' + playerName(players.find((p) => p.id === id), id)} value={assigned.join('')} onChange={(e) => assignments(id, [...e.target.value] as Side[])}>
-          <option value="">Ausente / não jogou</option>{sides.map((side) => <option key={side} value={side} disabled={conflicts(id, side)}>{teamNames[side]}</option>)}{!hired.has(id) && <option value="AB">Jogou nos dois</option>}
+          <option value="">Ausente / não jogou</option>{sides.map((side) => <option key={side} value={side} disabled={conflicts(id, side)}>{teamNames[side]}</option>)}{!hired.has(id) && (!integral(id) || assigned.length === 2) && <option value="AB">Jogou nos dois</option>}
         </select>
       </label>;
     })}</div>
@@ -147,7 +148,7 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
           {Object.entries(keeperModeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         {team.mode !== 'rotation' && <label>Goleiro<select disabled={locked} value={team.keeper ?? ''} onChange={(e) => update(side, { ...team, keeper: Number(e.target.value) || null })}>
-          <option value="">Selecionar</option>{team.players.map((id) => <option key={id} value={id}>{playerName(players.find((p) => p.id === id), id)}</option>)}
+          <option value="">Selecionar</option>{team.players.map((id) => <option key={id} value={id} disabled={effective && composition[side === 'A' ? 'B' : 'A'].players.includes(id)}>{playerName(players.find((p) => p.id === id), id)}</option>)}
         </select></label>}
       </fieldset>;
     })}</div>

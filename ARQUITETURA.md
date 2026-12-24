@@ -120,7 +120,7 @@ O SQLite utilizará um arquivo persistente em disco local, separado dos artefato
 - Utilizar o modo WAL para favorecer consultas durante operações de escrita. [Documentação do SQLite](https://sqlite.org/wal.html).
 - Ativar a integridade referencial, configurar a espera em caso de contenção de escrita e utilizar transações para alterações relacionadas.
 - Versionar o esquema e as migrações gerenciadas pelo Drizzle ORM.
-- Armazenar as fotografias enviadas pela gestão no SQLite. Elas são incluídas na cópia consistente do banco.
+- Armazenar as fotografias enviadas pela gestão no SQLite. Elas são incluídas na cópia consistente do banco. A consulta pública da temporada fornece URLs para as fotos enviadas. O navegador solicita as imagens em `GET /api/public/players/:id/photo`.
 
 ### 7.1. Entidades principais
 
@@ -132,16 +132,18 @@ O SQLite utilizará um arquivo persistente em disco local, separado dos artefato
 | Equipe da partida | Composição planejada e efetiva, configuração do gol correspondente e registro histórico das forças calculadas. |
 | Participação | Jogador, seleção e participação efetiva, vínculos com equipes, função exercida e equipe de referência para atribuição única do resultado. |
 | Evento de gol | Equipe beneficiada, autor, assistência opcional, gol contra e, quando disponível, goleiro que sofreu o gol. |
-| Atuação no gol | Jogador, equipe, atuação integral ou parcial e duração opcional para revezamentos. |
+| Atuação no gol | O goleiro fixo da equipe atua integralmente. O revezamento não cria atuações individuais. Dados parciais antigos são preservados. |
 | Histórico de rating | Rating geral pré e pós-partida, força específica do goleiro quando aplicável, versão e parâmetros do modelo, com referência dos ratings usados em escalações publicadas. |
 | Configurações | Visibilidade dos troféus e parâmetros operacionais. |
 | Autenticação | Conta administrativa e sessões gerenciadas pelo Better Auth. |
 
 O histórico das partidas, seus contadores individuais finalizados e os eventos detalhados legados será a fonte das estatísticas e classificações. Resultados derivados eventualmente armazenados deverão poder ser recalculados de forma consistente.
 
-A partida possui um contador provisório persistido em SQLite, separado do resultado final. A API pública `GET /api/public/live` fornece apenas partidas confirmadas e seus jogadores e totais. As rotas administrativas `GET /api/admin/live` e `POST /api/admin/live/:id` exigem autorização de gestão. As alterações incrementais são transacionais, limitadas aos jogadores da escalação e validadas no servidor. O frontend consulta os dados a cada três segundos.
+A partida possui um contador provisório persistido em SQLite, separado do resultado final. A API pública `GET /api/public/live` fornece apenas partidas confirmadas e seus jogadores e totais. As rotas administrativas `GET /api/admin/live` e `POST /api/admin/live/:id` exigem autorização de gestão. As alterações incrementais são transacionais, limitadas aos jogadores da escalação e validadas no servidor. O frontend espera três segundos após concluir cada leitura antes de iniciar a próxima. O cancelamento compara os contadores confirmados pelo administrador com o estado atual.
 
 Ao abrir o resultado, a gestão guarda a data e os totais provisórios lidos. Na mesma transação que grava o resultado e limpa o contador, a API compara os totais lidos com os atuais. Se houver divergência, retorna HTTP 409 e mantém o placar provisório disponível para recarga. Resultados legados continuam no formato detalhado durante a correção, com autoria, assistência e atribuição ao goleiro por evento.
+
+A criação registra uma assinatura do pedido validado em `creation_hash`. Uma repetição idêntica da chave e do conteúdo retorna a partida existente. Dados diferentes ou uma chave antiga sem assinatura geram HTTP 409 com o identificador da partida, para permitir a revisão sem duplicação. Se outra gravação já alterou a partida, a gestão bloqueia o envio do formulário local até que o usuário reabra a versão salva. A revisão usada na próxima gravação acompanha os dados carregados.
 
 A revisão da partida é incrementada a cada gravação de estado. A gestão envia a revisão exibida ao salvar a partida ou lançar um evento ao vivo. A API rejeita uma revisão desatualizada com HTTP 409. Os lançamentos incrementais mantêm a revisão da partida para permitir operações simultâneas sobre a mesma escalação. A comparação dos totais provisórios protege a finalização quando houver novos lançamentos nessa revisão.
 
@@ -154,7 +156,7 @@ Os registros de jogadores vinculados ao histórico deverão ser preservados quan
 Os módulos de cálculo deverão funcionar independentemente da interface e da persistência, permitindo testes diretos das regras.
 
 - Rating individual de 0 a 100, contínuo entre temporadas, com indicação provisória nas primeiras cinco participações.
-- Um único rating geral por atleta, com estimativa específica da força no gol para o balanceamento. Participantes do revezamento serão tratados como jogadores de linha para a avaliação individual, exceto quando a atuação efetiva indicar outra função predominante conforme as regras de negócio.
+- Um único rating geral por atleta, com estimativa específica da força no gol para o balanceamento. Participantes do revezamento serão tratados como jogadores de linha para a avaliação individual. A escalação efetiva determina automaticamente a função de cada atleta.
 - Pesos iniciais de 60% para resultado, 20% para saldo de gols e 20% para desempenho individual. Para jogadores de linha, o último componente será dividido igualmente entre gols e assistências.
 - Rating da equipe composto por 75% da média dos ratings dos jogadores de linha em rodízio e 25% da força do goleiro.
 - Ativação inicial do sorteio após dez partidas efetivamente realizadas e finalizadas, considerando os formatos 5 × 5 e 4 × 4. Semanas sem futebol e cancelamentos ficam fora da amostra.

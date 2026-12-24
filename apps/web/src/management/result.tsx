@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Composition, Goal, Match, KeeperAppearance, Participation, Player, Result, Side } from '@idg/shared';
+import type { Composition, Goal, Match, Participation, Player, Result, Side } from '@idg/shared';
 import { Button } from '../components/ui/button';
 import { CompositionEditor, sides } from './composition';
 import { playerName } from './players';
@@ -13,7 +13,7 @@ function membership(composition: Composition, old: Participation[], references: 
     const reference = references[player] ?? previous?.reference;
     const fixed = assigned.some((side) => composition[side].mode !== 'rotation' && composition[side].keeper === player);
     return { player, sides: assigned, reference: reference && assigned.includes(reference) ? reference : assigned[0]!,
-      role: fixed ? 'keeper' : previous?.role ?? 'line' };
+      role: fixed ? 'keeper' : 'line' };
   });
 }
 export function initialResult(composition: Composition): Result {
@@ -84,29 +84,23 @@ function LegacyGoals({ result, players, onChange }: { result: Result; players: P
   </>;
 }
 
-export function ResultEditor({ result, selected, players, onChange }: { result: Result; selected: number[]; players: Player[]; onChange: (result: Result) => void }) {
+export function ResultEditor({ result, selected, players, provisional, onChange }: { result: Result; provisional: boolean; selected: number[]; players: Player[]; onChange: (result: Result) => void }) {
   const [removedParticipants, setRemovedParticipants] = useState<Participation[]>([]);
   const [references, setReferences] = useState<Partial<Record<number, Side>>>({});
   const teamNames = teamNamesFor(result);
   const counts = result.counts;
   const unassigned = unassignedResultEntries(result);
-  const availableSides = sides.filter((side) => result.composition[side].mode !== 'hired');
-  const hiredKeeper = (player: number) => sides.some((side) =>
-    result.composition[side].mode === 'hired' && result.composition[side].keeper === player);
-  function updateKeeper(index: number, keeper: KeeperAppearance) { onChange({ ...result, keepers: result.keepers.map((k, i) => i === index ? keeper : k) }); }
+  const historical = result.keepers.filter((entry) => !entry.full);
   function compChange(composition: Composition) {
     const previous = [...result.participants, ...removedParticipants];
     const choices = { ...references };
     for (const participant of result.participants) {
       if (participant.sides.length === 2) choices[participant.player] = participant.reference;
     }
-    const participants = membership(composition, previous, choices).map((entry) => ({
-      ...entry, role: entry.role === 'keeper' && !entry.sides.some((side) => composition[side].keeper === entry.player) &&
-        !result.keepers.some((keeper) => keeper.player === entry.player) ? 'line' as const : entry.role,
-    }));
+    const participants = membership(composition, previous, choices);
     setRemovedParticipants(previous.filter((entry) => !participants.some((participant) => participant.player === entry.player)));
     setReferences(choices);
-    onChange({ ...result, composition, participants });
+    onChange({ ...result, composition, participants, keepers: historical });
   }
   return <div className="form-stack">
     <h3>Nomes dos times</h3>
@@ -116,12 +110,23 @@ export function ResultEditor({ result, selected, players, onChange }: { result: 
     <h3>Escalação final</h3>
     <p className="muted">Marque ausências, trocas de time e o formato realmente disputado. O rodízio conta como participação.</p>
     <CompositionEditor prefix="efetivo" effective composition={result.composition} selected={selected} players={players} onChange={compChange} teamNames={teamNames} />
-    {result.participants.map((entry, index) => <div className="participation-row" key={entry.player}>
+    <p className="muted">Goleiros fixos e de aluguel jogam a partida inteira e recebem os gols sofridos pelo time. No revezamento, todos contam como jogadores de linha.</p>
+    {historical.length > 0 && !provisional && <p className="muted">Este resultado conserva as atuações parciais do registro original.</p>}
+    {provisional && result.keepers.map((entry, index) => {
+      if (entry.full && !unassigned.keepers.includes(entry)) return null;
+      const name = entry.player ? playerName(players.find((p) => p.id === entry.player), entry.player) : 'Sem jogador';
+      return <div className="event-card" key={index}>
+        <p>Atuação provisória antiga · {teamNames[entry.side]} · {name}</p>
+        <Button variant="outline" onClick={() => {
+          if (!window.confirm('Remover esta atuação provisória de ' + name + '? O placar e os eventos serão mantidos.')) return;
+          onChange({ ...result, keepers: result.keepers.filter((_, i) => i !== index) });
+        }}>Remover atuação provisória</Button>
+      </div>;
+    })}
+    {result.participants.map((entry, index) => entry.sides.length === 2 && <div className="participation-row" key={entry.player}>
       <strong>{playerName(players.find((p) => p.id === entry.player), entry.player)}</strong>
-      {entry.sides.length === 2 && <label>Time de referência<select value={entry.reference} onChange={(e) => onChange({ ...result, participants: result.participants.map((p, i) => i === index ? { ...p, reference: e.target.value as Side } : p) })}>
-        {sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}</select></label>}
-      <label>Função predominante<select disabled={hiredKeeper(entry.player) && entry.role === 'keeper'} value={entry.role} onChange={(e) => onChange({ ...result, participants: result.participants.map((p, i) => i === index ? { ...p, role: e.target.value as Participation['role'] } : p) })}>
-        <option value="line">Linha / revezamento</option><option value="keeper">Goleiro</option></select></label>
+      <label>Time de referência<select value={entry.reference} onChange={(e) => onChange({ ...result, participants: result.participants.map((p, i) => i === index ? { ...p, reference: e.target.value as Side } : p) })}>
+        {sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}</select></label>
     </div>)}
     <h3>Placar final</h3><div className="score-grid">{sides.map((side) => <label key={side}>Gols - {teamNames[side]}<input type="number" min={0} max={200} value={result.score[side]} onChange={(e) => { const value = Math.max(0, Math.min(200, Math.trunc(Number(e.target.value)))); onChange({ ...result, score: { ...result.score, [side]: value } }); }} /></label>)}</div>
     <h3>Gols e assistências</h3>
@@ -144,17 +149,8 @@ export function ResultEditor({ result, selected, players, onChange }: { result: 
       </details>}
       <LegacyGoals result={result} players={players} onChange={onChange} />
     </>}
-    <h3>Atuações no gol</h3><p className="muted">Goleiros de aluguel atuam a partida inteira. Goleiros fixos do grupo sem lançamento adicional também são considerados integrais.</p>
-    {unassigned.keepers.length > 0 && <p className="form-error">Ajuste ou remova as atuações no gol incompatíveis com a escalação efetiva antes de finalizar.</p>}
-    {result.keepers.map((keeper, index) => <fieldset className="event-card" key={index}><legend>Atuação {index + 1}</legend>
-      {result.composition[keeper.side].mode === 'hired' ? <p>{teamNames[keeper.side]} · {playerName(players.find((p) => p.id === keeper.player), keeper.player)} · {keeper.full ? 'Atuação integral' : 'Remova a atuação parcial para garantir o jogo integral.'}</p> : <>
-      <label>Time<select value={keeper.side} onChange={(e) => updateKeeper(index, { ...keeper, side: e.target.value as Side, player: 0 })}>{availableSides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}</select></label>
-      <PlayerSelect label="Goleiro" value={keeper.player} ids={result.composition[keeper.side].players} players={players} onChange={(id) => updateKeeper(index, { ...keeper, player: id ?? 0 })} />
-      <label className="check-label"><input type="checkbox" checked={keeper.full} onChange={(e) => updateKeeper(index, { ...keeper, full: e.target.checked, minutes: e.target.checked ? 60 : null })} />Atuação integral</label>
-      <label>Minutos (opcional)<input type="number" min={1} max={60} value={keeper.minutes ?? ''} onChange={(e) => updateKeeper(index, { ...keeper, minutes: Number(e.target.value) || null })} /></label>
-      </>}
-      <Button variant="outline" onClick={() => onChange({ ...result, keepers: result.keepers.filter((_, i) => i !== index) })}>Remover atuação</Button>
-    </fieldset>)}
-    {availableSides.length > 0 && <Button variant="outline" onClick={() => onChange({ ...result, keepers: [...result.keepers, { player: 0, side: availableSides[0]!, full: false, minutes: null }] })}>Adicionar atuação no gol</Button>}
+    {unassigned.keepers.length > 0 && <p className="form-error">{provisional
+      ? 'Confira a escalação ou remova a atuação provisória sem jogador válido antes de finalizar.'
+      : 'Preserve os goleiros do registro histórico.'}</p>}
   </div>;
 }

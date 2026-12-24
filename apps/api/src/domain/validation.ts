@@ -18,12 +18,12 @@ export const countChangeSchema = z.object({ revision: matchRevision, side, playe
 const resultSchema = z.object({
   teamNames: z.object({ A: z.string().trim().max(60), B: z.string().trim().max(60) }).strict().optional(),
   composition: compositionSchema,
-  participants: z.array(z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']) }).strict()).max(100),
+  participants: z.array(z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']).default('line') }).strict()).max(100),
   score: z.object({ A: z.number().int().min(0).max(200), B: z.number().int().min(0).max(200) }).strict(),
   counts: countsSchema.optional(),
   liveSource: z.object({ date: matchDate, counts: countsSchema }).strict().optional(),
   goals: z.array(z.object({ side, author: draftId, assist: id.nullable(), own: z.boolean(), concededBy: id.nullable() }).strict()).max(400),
-  keepers: z.array(z.object({ player: draftId, side, full: z.boolean(), minutes: z.number().int().min(1).max(60).nullable() }).strict()).max(200),
+  keepers: z.array(z.object({ player: draftId, side, full: z.boolean(), minutes: z.number().int().min(1).max(60).nullable() }).strict()).max(200).default([]),
 }).strict();
 
 export const playerSchema = z.object({
@@ -39,10 +39,11 @@ export const matchSchema = z.object({
   status: z.enum(['draft', 'confirmed', 'finalized', 'cancelled']),
   selected: ids, planned: compositionSchema, result: resultSchema.nullable(), cancellation: z.string().trim().max(500),
   resetResult: z.boolean().optional(),
+  cancelCounts: countsSchema.optional(),
 }).strict();
 export const previewSchema = z.object({ date: matchSchema.shape.date, composition: compositionSchema, id: id.optional(),
-  effective: z.boolean().optional(), keeperRoles: ids.optional() }).strict();
-export const drawSchema = previewSchema.omit({ effective: true, keeperRoles: true }).extend({
+  effective: z.boolean().optional() }).strict();
+export const drawSchema = previewSchema.omit({ effective: true }).extend({
   selected: z.array(id).max(14),
   locks: z.array(z.object({ player: id, side }).strict()).max(14),
   automaticKeepers: z.boolean(),
@@ -51,7 +52,9 @@ export const drawSchema = previewSchema.omit({ effective: true, keeperRoles: tru
 }).strict();
 
 export class DomainError extends Error {}
-export class MatchConflict extends DomainError {}
+export class MatchConflict extends DomainError {
+  constructor(message: string, readonly matchId?: number) { super(message); }
+}
 function require(condition: unknown, message: string): asserts condition {
   if (!condition) throw new DomainError(message);
 }
@@ -69,14 +72,13 @@ export function hiredIds(players: Map<number, Player>, historical?: Composition)
   return hired;
 }
 
-export function validateHiredKeepers(composition: Composition, hired: Set<number>, keeperRoles?: number[]) {
+export function validateHiredKeepers(composition: Composition, hired: Set<number>) {
   for (const side of sides) {
     const team = composition[side];
     for (const id of team.players) {
       if (!hired.has(id) && !(team.mode === 'hired' && team.keeper === id)) continue;
       require(team.mode === 'hired' && team.keeper === id && !composition[opposite(side)].players.includes(id),
         'O goleiro de aluguel deve ficar exclusivamente no gol de um time, sem revezamento.');
-      require(!keeperRoles || keeperRoles.includes(id), 'Goleiro de aluguel exige função predominante goleiro.');
     }
   }
 }
@@ -146,7 +148,7 @@ function validateResult(result: Result, selected: number[]) {
   for (const entry of participants) {
     const acts = keepers.filter((keeper) => keeper.player === entry.player);
     require(acts.reduce((total, keeper) => total + (keeper.full ? 60 : keeper.minutes ?? 0), 0) <= 60, 'Tempo total do jogador no gol superior a 60 minutos.');
-    require(!acts.some((keeper) => keeper.full) || entry.role === 'keeper', 'Atuação integral exige função predominante goleiro.');
+    require(!acts.some((keeper) => keeper.full) || entry.role === 'keeper', 'Confira o goleiro da escalação efetiva.');
     require(entry.role !== 'keeper' || acts.length > 0, 'Função goleiro exige atuação identificada.');
     require(!acts.some((keeper) => keeper.full) || entry.sides.length === 1, 'Goleiro integral não pode atuar nos dois lados.');
   }
@@ -166,18 +168,54 @@ function validateResult(result: Result, selected: number[]) {
   return { ...result, keepers };
 }
 
+// Somente registros anteriores à simplificação podem conservar períodos parciais.
+function automaticRoles(result: Result, saved?: MatchInput): Result {
+  const previous = saved?.result;
+  const provisional = saved?.status === 'draft' || saved?.status === 'confirmed';
+  const { composition, keepers } = result;
+  const partial = keepers.filter((entry) => !entry.full);
+  const old = previous?.keepers.filter((entry) => !entry.full) ?? [];
+  // Antes da finalização, permite excluir lançamentos antigos, sem criar, duplicar
+  // ou alterar os períodos mantidos. Cada linha original só pode ser usada uma vez.
+  let retained = 0;
+  for (const entry of old) {
+    const next = partial[retained];
+    if (next && entry.side === next.side && entry.player === next.player && entry.minutes === next.minutes) retained++;
+  }
+  require(retained === partial.length && (provisional || partial.length === old.length),
+    'A atuação do jogador no gol é integral e automática. Não altere períodos históricos.');
+  for (const side of sides) {
+    const team = composition[side];
+    if (partial.some((entry) => entry.side === side)) {
+      require(team.mode === previous?.composition[side].mode && team.keeper === previous.composition[side].keeper,
+        'Preserve a modalidade e o goleiro do período histórico.');
+    } else if (team.keeper !== null) {
+      require(!composition[opposite(side)].players.includes(team.keeper),
+        'O goleiro fixo joga a partida integral em uma única equipe.');
+    }
+  }
+  const participants = result.participants.map((entry) => {
+    const historical = partial.some((k) => k.player === entry.player);
+    const fixed = sides.some((side) => composition[side].keeper === entry.player);
+    const role = historical ? previous?.participants.find((p) => p.player === entry.player)?.role : undefined;
+    return { ...entry, role: role ?? (fixed ? 'keeper' as const : 'line' as const) };
+  });
+  return { ...result, participants };
+}
+
 export function validateMatch(input: MatchInput, players: Map<number, Player>, previous?: MatchInput): MatchInput {
   require(unique(input.selected), 'Participantes selecionados em duplicidade.');
   require(input.selected.every((player) => players.has(player)), 'Jogador desconhecido.');
-  require(input.selected.every((player) => players.get(player)?.active || previous?.selected.includes(player) || input.status !== 'confirmed'), 'Selecione apenas jogadores ativos.');
+  require(input.selected.every((player) => players.get(player)?.active || input.status !== 'confirmed'), 'Selecione apenas jogadores ativos.');
   validateComposition(input.planned, input.selected, input.status === 'confirmed');
+  if (input.result) input = { ...input, result: automaticRoles(input.result, previous) };
   if (input.status !== 'cancelled') {
     const historical = previous?.status === 'finalized' ? previous : undefined;
     validateHiredKeepers(input.planned, hiredIds(players, historical?.planned));
     if (input.result) {
-      const { composition, participants, keepers } = input.result;
+      const { composition, keepers } = input.result;
       const hired = hiredIds(players, historical?.result?.composition);
-      validateHiredKeepers(composition, hired, participants.filter((p) => p.role === 'keeper').map((p) => p.player));
+      validateHiredKeepers(composition, hired);
       for (const entry of keepers) {
         const team = composition[entry.side];
         if (team.mode === 'hired' || hired.has(entry.player)) {

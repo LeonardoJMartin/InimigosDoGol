@@ -181,7 +181,7 @@ export function PublicPlayersPage({ showTrophies }: { showTrophies: boolean }) {
     const player = data.players.find((p) => p.id === id);
     if (id && !player) return <Empty>Jogador indisponível. <Link className="public-link" to="/jogadores">Ver jogadores</Link></Empty>;
     if (!player) return <div className="public-stack">{data.players.length ? <div className="section-grid">{data.players.map((p) =>
-      <Card className="management-card" key={p.id}><Link className="row public-link" to={playerPath(p.id, data.season)}>{p.photo && <img className="avatar" src={p.photo} alt="" referrerPolicy="no-referrer" />} {p.name}{p.nickname && ' (' + p.nickname + ')'}</Link>
+      <Card className="management-card" key={p.id}><Link className="row public-link" to={playerPath(p.id, data.season)}>{p.photo && <img className="avatar" loading="lazy" src={p.photo} alt="" referrerPolicy="no-referrer" />} {p.name}{p.nickname && ' (' + p.nickname + ')'}</Link>
         <p className="muted">{p.active ? 'Ativo' : 'Inativo'} · Rating <StatValue stats={p.statistics} metric="rating" /></p></Card>)}</div> : <Empty>Nenhum jogador cadastrado.</Empty>}</div>;
     const trophies = showTrophies && data.trophiesPublic && data.season !== 'all' ? data.trophies ?? [] : [];
     const achievements = trophies.filter((trophy) => trophy.entries.some((entry) => entry.place === 1 && entry.players.includes(player.id)));

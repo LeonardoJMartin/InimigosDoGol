@@ -34,6 +34,25 @@ test('navegação pública, rota direta e troféus ocultos', async ({ page }) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('atualiza o placar mesmo com latência acima do intervalo e distingue homônimos', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/public/live', async (route) => {
+    const goals = ++requests;
+    if (goals === 1) await new Promise((resolve) => setTimeout(resolve, 3600));
+    await route.fulfill({ json: [{
+      id: 1, date: '2027-01-05', revision: 0,
+      composition: { format: 4, A: { players: [1, 2, 3, 4], mode: 'rotation', keeper: null },
+        B: { players: [5, 6, 7, 8], mode: 'rotation', keeper: null } },
+      players: [1, 2].map((id) => ({ id, name: 'Atleta ' + id, nickname: 'Léo' })),
+      counts: [{ player: 1, side: 'A', goals, assists: 0, ownGoals: 0 }],
+    }] });
+  });
+  await page.goto(publicUrl + '/ao-vivo');
+  await expect(page.getByLabel('Gols de Léo · #1', { exact: true })).toHaveText('1', { timeout: 7000 });
+  await expect(page.getByLabel('Gols de Léo · #2', { exact: true })).toHaveText('0');
+  await expect(page.getByLabel('Gols de Léo · #1', { exact: true })).toHaveText('2');
+});
+
 test('abre as seções públicas no topo pelo menu e pelos atalhos da página inicial', async ({ page }) => {
   await page.goto(publicUrl);
   const navigation = page.getByRole('navigation', { name: 'Navegação pública' });

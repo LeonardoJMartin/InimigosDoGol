@@ -96,6 +96,7 @@ export interface MatchInput {
   result: Result | null;
   cancellation: string;
   resetResult?: boolean;
+  cancelCounts?: PlayerCount[];
 }
 export interface Strength {
   line: number | null;
@@ -253,7 +254,7 @@ export interface KeeperStatistics {
   measuredMinutes: number;
   pointsRate: number | null;
   cleanSheets: number;
-  history: { matchId: number; date: string; side: Side; full: boolean; minutes: number | null; conceded: number; average60: number | null }[];
+  history: { matchId: number; date: string; side: Side; full: boolean; minutes: number | null; conceded: number | null; average60: number | null }[];
 }
 export interface PairStatistics {
   players: [number, number];

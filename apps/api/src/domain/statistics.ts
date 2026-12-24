@@ -72,7 +72,9 @@ export function statistics(players: Player[], matches: Match[], season: number |
       else stats.losses++;
       progress.streak = outcomeValue === 'win' ? progress.streak + 1 : 0;
       stats.bestWinStreak = Math.max(stats.bestWinStreak, progress.streak);
-      if (!appearances.some((entry) => entry.full)) {
+      // Inclui históricos com dois períodos de 30 minutos em equipes diferentes.
+      const timeInGoal = appearances.reduce((total, entry) => total + (entry.full ? 60 : entry.minutes ?? 0), 0);
+      if (timeInGoal < 60) {
         progress.lineGames++;
         progress.lineGoals += goals.length;
         progress.lineAssists += assists;
@@ -86,7 +88,7 @@ export function statistics(players: Player[], matches: Match[], season: number |
       if (appearances.some((entry) => entry.full)) keeper.fullGames++;
       else keeper.partialGames++;
       for (const entry of appearances) {
-        const { conceded: count, minutes, measuredMinutes } = keeperMeasurement(result, entry);
+        const { conceded: count, minutes, attributionComplete, measuredMinutes } = keeperMeasurement(result, entry);
         keeper.conceded += count;
         if (entry.full) {
           keeper.completeConceded += count;
@@ -97,7 +99,7 @@ export function statistics(players: Player[], matches: Match[], season: number |
           progress.measuredGoals += count;
         }
         keeper.history.push({ matchId: match.id, date: match.date, side: entry.side, full: entry.full, minutes,
-          conceded: count, average60: measuredMinutes === null ? null : divide(count * 60, measuredMinutes) });
+          conceded: attributionComplete || count > 0 ? count : null, average60: measuredMinutes === null ? null : divide(count * 60, measuredMinutes) });
       }
     }
     participants.forEach((first, index) => {

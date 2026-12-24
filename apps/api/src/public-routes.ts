@@ -39,7 +39,7 @@ export function seasonData(management: Management, requested?: string, admin = f
   const season = requested === 'all' ? 'all' : requested ? Number(requested) : currentYear;
   const inPeriod = (match: Match) => season === 'all' || match.season === season;
   const finalized = matches.filter((match) => match.status === 'finalized' && match.result);
-  const data = statistics(management.players(), finalized, season);
+  const data = statistics(management.publicPlayers(), finalized, season);
   const trophiesPublic = management.trophiesPublic();
   const calibration = management.drawStatus();
   return { seasons, currentSeason: currentYear, season, model, validMatches: calibration.validMatches, drawAvailable: calibration.drawAvailable, players: data.players,
@@ -56,6 +56,14 @@ export function registerPublicRoutes(app: FastifyInstance, management: Managemen
       return reply.code(403).send({ message: 'Origem pública não autorizada.' });
     }
   }
+  app.get('/api/public/players/:id/photo', (request, reply) => {
+    if (authorize(request, reply)) return reply;
+    const { id } = z.object({ id: z.coerce.number().int().positive() }).parse(request.params);
+    const photo = management.photo(id);
+    const data = photo?.match(/^data:(image\/(?:png|jpeg|webp));base64,([\w+/=]+)$/);
+    if (!data) return reply.code(404).send({ message: 'Foto indisponível.' });
+    return reply.header('X-Content-Type-Options', 'nosniff').type(data[1]!).send(Buffer.from(data[2]!, 'base64'));
+  });
   app.get('/api/public/live', (request, reply) => {
     if (authorize(request, reply)) return reply;
     return management.liveMatches();

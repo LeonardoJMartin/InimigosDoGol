@@ -58,7 +58,7 @@ A condição de goleiro de aluguel deve poder ser registrada na escalação de c
 - Cada encontro realizado corresponde, em princípio, a uma partida de aproximadamente 60 minutos, com duas equipes. A realização de partidas semanais dependerá da disponibilidade do grupo e do local.
 - O administrador deverá poder cadastrar partidas em outras datas caso o grupo excepcionalmente altere o dia do futebol.
 - Cada partida deverá conter data, formato de jogo (5 × 5 ou 4 × 4), participantes, equipes, reservas, configuração dos goleiros, placar e registros individuais.
-- Uma partida poderá estar em preparação, com escalação confirmada, finalizada ou cancelada. A preparação permite registrar dados incompletos. A confirmação divulga a escalação planejada e a finalização registra os dados efetivamente realizados e validados. Somente partidas efetivamente realizadas e finalizadas alimentarão os rankings e ratings de desempenho.
+- Uma partida poderá estar em preparação, com escalação confirmada, finalizada ou cancelada. A preparação permite registrar dados incompletos. A confirmação exige atletas ativos, inclusive após salvar a preparação. A confirmação divulga a escalação planejada e a finalização registra os dados efetivamente realizados e validados. Somente partidas efetivamente realizadas e finalizadas alimentarão os rankings e ratings de desempenho.
 - A finalização será permitida a partir da data da partida, no horário de Brasília. A escalação de jogos futuros poderá ser preparada e confirmada normalmente.
 - Semanas em que o futebol não ocorrer poderão ser deixadas sem partida ou registradas como canceladas, com motivo opcional (feriado, falta de jogadores, indisponibilidade da quadra ou outro). Uma partida agendada também poderá ser remarcada para outra data.
 - Cancelamentos e semanas sem futebol ficam fora das contagens de participações, resultados, gols, assistências, sequências, ratings, elegibilidade dos troféus e amostra de calibração. Uma remarcação preservará o registro original, passará a pertencer à temporada da nova data e contará somente uma vez, após a realização e finalização da partida.
@@ -113,7 +113,7 @@ Até 3 pontos de diferença de força, a partida é considerada equilibrada. Aci
 
 Cada indicador estatístico exige cinco observações na respectiva amostra. Resultados entre a meta e a reprovação indicam atenção. A verificação técnica vale desde a primeira simulação. Como os bloqueios da edição são temporários, cada simulação fixa um jogador de linha no time A, mantém os goleiros e verifica a lista efetiva, o formato, o rodízio e a tolerância de 0,25 ponto sobre a menor diferença possível nessas condições.
 
-Se a partida efetiva tiver o mesmo goleiro fixo nos dois times, a composição não pode ser reproduzida no sorteio. O painel sinaliza o motivo e exclui a partida apenas do indicador de simulações. Sem nenhuma simulação aplicável, esse indicador fica com amostra insuficiente.
+Se um registro histórico anterior à simplificação tiver o mesmo goleiro fixo nos dois times, a composição não pode ser reproduzida no sorteio. O painel sinaliza o motivo e exclui a partida apenas do indicador de simulações. Sem nenhuma simulação aplicável, esse indicador fica com amostra insuficiente.
 
 Após dez jogos, uma reprovação indica revisão. Para recomendar a aprovação, o painel exige amostras suficientes, redução do erro de pelo menos 5%, 100% das simulações aplicáveis válidas e nenhum indicador reprovado. Indicadores em atenção nos demais critérios geram uma recomendação favorável com ressalvas. Nos demais casos o painel recomenda observação.
 
@@ -155,7 +155,7 @@ Cada equipe poderá utilizar uma das configurações abaixo.
 | Configuração | Descrição |
 |---|---|
 | Goleiro de aluguel | Goleiro contratado que atua integralmente no gol de um único time, sem jogar na linha, ficar na reserva ou participar de revezamento. |
-| Goleiro fixo do grupo | Participante habitual que atuará como goleiro. |
+| Goleiro fixo do grupo | Participante do grupo que joga a partida inteira no gol de uma única equipe. |
 | Revezamento | Jogadores de linha se alternam na função durante a partida. |
 
 - Os goleiros de aluguel serão cadastrados individualmente e terão histórico de desempenho. Cada time poderá ter no máximo um goleiro de aluguel. O sorteio e a escalação manual deverão mantê-lo como titular fixo na modalidade de aluguel.
@@ -169,7 +169,7 @@ Cada equipe poderá utilizar uma das configurações abaixo.
 - As referências acima correspondem à força específica da função de goleiro para compor as equipes. O sistema terá um único rating geral público por jogador, e poderá utilizar a força específica da função no gol internamente para o equilíbrio, conforme os dados disponíveis.
 - O goleiro fixo não integrará a média dos jogadores de linha da equipe. No revezamento no gol, a média de linha incluirá todos os jogadores que se alternam entre linha e gol e o componente de goleiro utilizará a força estimada do revezamento.
 - No revezamento, o lançamento por contador não identifica o responsável individual pelo gol sofrido. O gol sofrido será contabilizado para a equipe; registros históricos detalhados permanecem válidos.
-- O administrador registrará a modalidade efetivamente utilizada ao finalizar a partida. Para cada atuação de goleiro identificada, será possível indicar se foi integral ou parcial, e informar o tempo de atuação quando conhecido.
+- Na escalação efetiva, o administrador escolhe a modalidade de cada lado e identifica o goleiro fixo ou de aluguel. O sistema registra a partida inteira automaticamente. Não se informa duração ou função predominante.
 
 ## 7. Rodízio e trocas durante a partida
 
@@ -204,7 +204,7 @@ O administrador deverá registrar o placar final de cada equipe, contendo númer
 - Se os contadores mudarem após a abertura do resultado, a gestão deverá recarregar os totais e revisar o lançamento antes de finalizar. O placar provisório permanece disponível durante a revisão.
 - Uma tela aberta antes de uma remarcação ou finalização deverá carregar o estado atualizado da partida antes de gravar. O placar de uma data e o resultado já finalizado ficam protegidos contra envios desatualizados.
 - Goleiros fixos integrais recebem os gols sofridos da equipe automaticamente. Não há campo de goleiro que sofreu cada gol nos novos lançamentos.
-- A finalização válida limpa o contador provisório e oculta a seção quando não houver outra escalação confirmada. O cancelamento também encerra o contador. Os dados finais continuam no histórico e nas estatísticas.
+- A finalização válida limpa o contador provisório e oculta a seção quando não houver outra escalação confirmada. O cancelamento exige confirmação da partida salva e encerra o contador. Um novo lançamento após a consulta exige nova confirmação. Os dados finais continuam no histórico e nas estatísticas.
 
 ### 8.4. Correções posteriores
 
@@ -237,7 +237,7 @@ O rating utilizará a seguinte distribuição de pesos como configuração inici
 
 Para os jogadores de linha, o componente individual será dividido igualmente entre gols e assistências, representando 10% do rating para cada indicador. Para os goleiros, os 20% deverão utilizar indicadores específicos da atuação no gol quando os dados forem suficientes. O desempenho coletivo continuará tendo influência predominante, representando também a contribuição dos atletas de perfil defensivo. As posições preferenciais auxiliarão na composição das equipes.
 
-O rating geral será atualizado conforme a função efetivamente exercida na partida. Um jogador de linha que participe do revezamento no gol continuará utilizando os indicadores de linha. Para uma atuação mista conhecida, o administrador poderá indicar a função predominante; a atuação integral como goleiro utilizará os indicadores do gol. Informações individuais ausentes sobre o goleiro serão tratadas como dados indisponíveis, evitando atribuir gols sofridos por suposição. O modelo inicial deverá documentar o tratamento desses dados.
+A escalação efetiva determina a avaliação individual. Goleiros fixos do grupo e de aluguel utilizam os indicadores do gol. Em revezamento, todos utilizam os indicadores de linha e a partida não altera a força individual no gol.
 
 O rating de uma equipe será calculado utilizando os ratings de seus integrantes e a configuração do gol. Todos os jogadores de linha integrantes do rodízio terão o mesmo peso. O mesmo cálculo deverá ser aplicado às equipes propostas automaticamente e às equipes editadas pelo administrador.
 
@@ -295,7 +295,7 @@ Os jogadores que atuarem no gol deverão possuir indicadores específicos.
 - Partidas inteiras no gol concluídas sem sofrer gols.
 - Evolução do desempenho como goleiro.
 
-Uma partida integralmente disputada por um goleiro fixo terá todos os gols sofridos de sua equipe atribuídos a ele. Em atuações parciais, apenas os gols identificados serão atribuídos individualmente. A média por 60 minutos em atuações parciais será utilizada somente quando o tempo de atuação e a atribuição dos gols sofridos estiverem completos. As atuações parciais poderão constar no perfil, e a média utilizada nos troféus de goleiros considerará exclusivamente as partidas completas no gol.
+O goleiro fixo do grupo ou de aluguel recebe todos os gols sofridos pela equipe. No revezamento não há estatísticas individuais de goleiro. Registros parciais antigos conservam as atribuições conhecidas e a ponderação original. Quando todos os gols sofridos estão atribuídos, o histórico exibe zero para quem não sofreu nenhum, mesmo sem duração registrada. Sem duração, a atuação fica fora da média por 60 minutos e da avaliação de desempenho no gol. As médias de troféus consideram somente partidas completas no gol de uma equipe.
 
 ## 11. Troféus simbólicos e conquistas da temporada
 

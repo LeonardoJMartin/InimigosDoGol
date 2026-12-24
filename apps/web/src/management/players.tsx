@@ -20,12 +20,11 @@ export function RatingInfo({ model }: { model: RatingModel | null }) {
       <p><strong>Desempenho individual ({percent(model.weights.individual)}).</strong> Gols ({percent(model.weights.lineGoal)}) e assistências ({percent(model.weights.lineAssist)}) partem de {model.lineBaseline ?? 0} pontos cada e sobem linearmente até 100 com {model.goalsTarget} gols e {model.assistsTarget} assistências, respectivamente.</p>
       {model.keeperCalibration && <><p><strong>No gol.</strong> A média de gols por time nos jogos anteriores do mesmo formato parte de {model.keeperCalibration.initialGoals} gols por equipe com peso de {model.keeperCalibration.priorMatches} jogos.
         Cada ponto da linha adversária acima ou abaixo de {model.initial} aumenta ou diminui essa expectativa em {percent(model.keeperCalibration.opponentAdjustment)}.</p>
-        <p>A nota por 60 minutos é 50 + {50 / model.concededScale} × (gols esperados − sofridos), limitada a 0–100.
-          No rating geral, o desvio em relação a 50 é proporcional aos minutos medidos.
-          Sem duração ou atribuição confiável, inclusive no revezamento com contador, o componente vale 50 e a força no gol fica inalterada.</p>
-        <p>A força específica do goleiro se aproxima da nota por 60 minutos na proporção de minutos medidos no jogo divididos pelo total medido na carreira, incluindo a partida,
-          acrescido de {model.keeperCalibration.priorMinutes} minutos de referência. O divisor é limitado a {model.keeperCalibration.maxMinutes} minutos.
-          A mesma atuação ajusta separadamente as estimativas de goleiro fixo do grupo e de aluguel. O goleiro de aluguel atua integralmente, sem revezamento.</p></>}
+        <p>A nota do goleiro fixo ou de aluguel é 50 + {50 / model.concededScale} × (gols esperados − sofridos), limitada a 0–100.
+          Quem joga em revezamento recebe a avaliação de linha.</p>
+        <p>A força específica do goleiro se aproxima da nota a cada partida. O peso é 1 dividido pelo número de jogos no gol,
+          incluindo a partida atual, mais {model.keeperCalibration.priorMinutes / 60} jogos de referência. O divisor é limitado a {model.keeperCalibration.maxMinutes / 60} jogos.
+          As estimativas de goleiro fixo do grupo e de aluguel são atualizadas separadamente.</p></>}
       <p><strong>Atualização.</strong> Desempenho = soma dos componentes ponderados. Rating novo = rating anterior + taxa × (({percent(1 - model.recentWeight)} × desempenho atual + {percent(model.recentWeight)} × média dos últimos {model.recentGames} desempenhos, incluindo o atual) − rating anterior). Taxa de {percent(model.provisionalRate)} nas {model.provisionalGames} primeiras partidas e {percent(model.learningRate)} depois.</p>
     </>}
   </details>;

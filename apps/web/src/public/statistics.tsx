@@ -35,9 +35,14 @@ const keeperMetrics = [ ['games', 'Partidas no gol'], ['conceded', 'Gols sofrido
   ['fullAverage', 'Média de gols sofridos por partida'], ['pointsRate', 'Aproveitamento'] ] as const;
 type KeeperMetric = typeof keeperMetrics[number][0];
 
+function keeperValue(keeper: KeeperStatistics, metric: KeeperMetric) {
+  if (metric === 'conceded' && keeper.history.every((entry) => entry.conceded === null)) return null;
+  return keeper[metric];
+}
+
 function KeeperValues({ keeper, firstMetric }: { keeper: KeeperStatistics; firstMetric?: KeeperMetric }) {
   const orderedMetrics = [...keeperMetrics].sort(([a], [b]) => Number(b === firstMetric) - Number(a === firstMetric));
-  return <div className="public-stats">{orderedMetrics.map(([key, label]) => <div key={key}><span>{label}</span><strong>{key === 'pointsRate' ? percent(keeper[key]) : number(keeper[key])}</strong></div>)}</div>;
+  return <div className="public-stats">{orderedMetrics.map(([key, label]) => <div key={key}><span>{label}</span><strong>{key === 'pointsRate' ? percent(keeper[key]) : number(keeperValue(keeper, key))}</strong></div>)}</div>;
 }
 export function KeeperPanel({ data, playerId }: { data: PublicSeason; playerId?: number }) {
   const [metric, setMetric] = useState<KeeperMetric>('fullAverage');
@@ -48,7 +53,7 @@ export function KeeperPanel({ data, playerId }: { data: PublicSeason; playerId?:
   if (!isRanking && !ranked.length) return null;
   const ascending = metric === 'fullAverage' || metric === 'conceded';
   ranked.sort((a, b) => {
-    const first = a.goalkeeper[metric]; const second = b.goalkeeper[metric];
+    const first = keeperValue(a.goalkeeper, metric); const second = keeperValue(b.goalkeeper, metric);
     if (first === null) return second === null ? a.name.localeCompare(b.name) : 1;
     if (second === null) return -1;
     return (ascending ? first - second : second - first) || a.name.localeCompare(b.name);
@@ -57,14 +62,14 @@ export function KeeperPanel({ data, playerId }: { data: PublicSeason; playerId?:
     {isRanking && <DetailsToggle expanded={expanded} controls={detailsId} onToggle={() => setExpanded((current) => !current)} />}
     </div>
     <div id={detailsId} className="public-details-content" hidden={isRanking && !expanded}>
-      <details className="info-panel"><summary>Como são calculados os indicadores no gol?</summary><p>Atuação integral recebe todos os gols sofridos pelo time. Em atuação parcial são contados somente gols identificados. A média de gols sofridos por partida considera apenas partidas completas no gol. O aproveitamento utiliza o resultado único do time de referência.</p></details>
+      <details className="info-panel"><summary>Como são calculados os indicadores no gol?</summary><p>Goleiros fixos recebem todos os gols sofridos pelo time. No revezamento, todos contam como jogadores de linha. Em registros parciais antigos contam apenas gols identificados. A média de gols sofridos por partida considera apenas partidas completas no gol. O aproveitamento utiliza o resultado único do time de referência.</p></details>
       {isRanking && <label>Classificação de goleiros<select value={metric} onChange={(e) => setMetric(e.target.value as KeeperMetric)}>{keeperMetrics.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}
       {!ranked.length && <p className="muted">Nenhuma atuação identificada no período.</p>}
       {ranked.map((p) => <div className="record" key={p.id}>
-        {isRanking && <div className="ranking-name"><RankingPlace place={p.goalkeeper[metric] === null ? null : ranked.findIndex((other) => other.goalkeeper[metric] === p.goalkeeper[metric]) + 1} />
+        {isRanking && <div className="ranking-name"><RankingPlace place={keeperValue(p.goalkeeper, metric) === null ? null : ranked.findIndex((other) => keeperValue(other.goalkeeper, metric) === keeperValue(p.goalkeeper, metric)) + 1} />
           <Link className="public-link" to={'/jogadores?atleta=' + p.id + '&temporada=' + data.season}>{p.name}</Link></div>}
         <KeeperValues keeper={p.goalkeeper} firstMetric={isRanking ? metric : undefined} />
-        <details className="info-panel" open={!isRanking}><summary>Histórico e evolução no gol</summary>{p.goalkeeper.history.map((entry) => <p key={entry.matchId + entry.side}>{entry.date.split('-').reverse().join('/')} · {teamNamesFor(data.matches.find((match) => match.id === entry.matchId)?.played)[entry.side]} · {entry.full ? 'Integral' : 'Parcial'} · {entry.conceded} gols sofridos</p>)}</details>
+        <details className="info-panel" open={!isRanking}><summary>Histórico e evolução no gol</summary>{p.goalkeeper.history.map((entry) => <p key={entry.matchId + entry.side}>{entry.date.split('-').reverse().join('/')} · {teamNamesFor(data.matches.find((match) => match.id === entry.matchId)?.played)[entry.side]} · {entry.full ? 'Integral' : 'Parcial'} · {entry.conceded === null ? 'Sem atribuição individual' : entry.conceded + ' gols sofridos'}</p>)}</details>
       </div>)}
     </div>
   </Card>;

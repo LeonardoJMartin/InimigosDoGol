@@ -1,3 +1,4 @@
+import { historicalMatch } from './historical-match.js';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { Composition, MatchInput, PublicSeason, Result } from '@idg/shared';
 import { buildApp } from '../src/app.js';
@@ -64,6 +65,32 @@ it('divulga somente a publicação confirmada, remarcação e cancelamento sem v
   expect(cancelled).not.toHaveProperty('result');
   expect((await read('all')).validMatches).toBe(0);
 });
+it('usa uma URL para a foto sem transportar o base64 na temporada ou no placar', async () => {
+  management.savePlayer({ name: 'Atleta 1', nickname: '', active: true, hired: false, positions: [], photo: 'data:image/png;base64,AQID' }, 1);
+  management.saveMatch({ ...input, status: 'confirmed' });
+  const data = await read();
+  const url = data.players.find((p) => p.id === 1)!.photo;
+  expect(url).toBe('/api/public/players/1/photo');
+  expect(JSON.stringify(data)).not.toContain('base64');
+  expect(management.liveMatches()[0]!.players[0]).not.toHaveProperty('photo');
+  const response = await app.inject({ url, headers: { host: new URL(publicOrigin).host } });
+  expect(response.headers['content-type']).toBe('image/png');
+  expect(response.rawPayload).toEqual(Buffer.from([1, 2, 3]));
+  expect((await app.inject({ url, headers: { host: new URL(origin).host } })).statusCode).toBe(403);
+});
+
+it.each([true, false])('reconfirma com força atual e preserva a original, passando pela preparação = %s', async (draft) => {
+  const confirmed = management.saveMatch({ ...input, status: 'confirmed' });
+  management.saveMatch({ ...input, status: 'finalized', date: '2027-01-01', result });
+  if (draft) management.saveMatch(input, confirmed.id);
+  const preview = management.preview(input.date, input.planned, confirmed.id);
+  management.saveMatch({ ...input, status: 'confirmed' }, confirmed.id);
+  const match = (await read()).matches.find((entry) => entry.id === confirmed.id)!;
+  expect(match.originalLineup?.strength).toEqual(confirmed.published?.strength);
+  expect(match.lineup?.strength).toEqual(preview.strength);
+  expect(match.lineup?.strength).not.toEqual(match.originalLineup?.strength);
+});
+
 it('contabiliza somente participações efetivas, gols válidos e rating do período após correções', async () => {
   const first = management.saveMatch({ ...input, status: 'finalized', result });
   management.saveMatch({ ...input, date: '2028-01-04', status: 'finalized', result });
@@ -174,21 +201,35 @@ it('exclui minutos parciais do contador das médias e do rating mesmo em 0 × 0'
   for (const goals of [0, 1]) {
     const counted: Result = { ...result, keepers: [{ player: 1, side: 'A', full: false, minutes: 30 }],
       goals: [], counts: [{ player: 6, side: 'B', goals, assists: 0, ownGoals: 0 }], score: { A: 0, B: goals } };
-    const saved = management.saveMatch({ ...input, date: '2027-01-0' + (goals + 1), status: 'finalized', result: counted });
+    const saved = historicalMatch(database, management, { ...input, date: '2027-01-0' + (goals + 1), status: 'finalized', result: counted });
     expect(saved.ratings.find((r) => r.player === 1)?.keeperMinutes).toBeUndefined();
     expect(saved.ratings.find((r) => r.player === 5)?.keeperMinutes).toBe(60);
   }
   const data = await read();
   const partial = data.players.find((p) => p.id === 1)!.goalkeeper;
   expect(partial).toMatchObject({ partialGames: 2, measuredMinutes: 0, average60: null });
+  expect(partial.history.map((entry) => entry.conceded)).toEqual([null, null]);
   expect(partial.history.map((entry) => [entry.minutes, entry.average60])).toEqual([[30, null], [30, null]]);
   expect(data.players.find((p) => p.id === 5)?.goalkeeper).toMatchObject({ measuredMinutes: 120, average60: 0 });
+});
+
+it('distingue zero de gols desconhecidos quando a atribuição é completa e a duração é desconhecida', async () => {
+  const partial: Result = { ...result, keepers: [1, 3].map((player) => ({ player, side: 'A', full: false, minutes: null })),
+    goals: result.goals.map((goal) => goal.side === 'B' ? { ...goal, concededBy: 3 } : goal) };
+  const saved = historicalMatch(database, management, { ...input, status: 'finalized', result: partial });
+  const data = await read();
+  for (const [id, conceded] of [[1, 0], [3, 1]] as const) {
+    const keeper = data.players.find((p) => p.id === id)!.goalkeeper;
+    expect(keeper.history[0]).toMatchObject({ conceded, minutes: null, average60: null });
+    expect(keeper).toMatchObject({ measuredMinutes: 0, average60: null });
+    expect(saved.ratings.find((r) => r.player === id)?.keeperMinutes).toBeUndefined();
+  }
 });
 
 it('registra gols atribuíveis e amostras parciais com duração e atribuição completas', async () => {
   const partial: Result = { ...result, keepers: [{ player: 1, side: 'A', full: false, minutes: 30 }],
     goals: result.goals.map((goal) => goal.side === 'B' ? { ...goal, concededBy: 1 } : goal) };
-  const saved = management.saveMatch({ ...input, status: 'finalized', result: partial });
+  const saved = historicalMatch(database, management, { ...input, status: 'finalized', result: partial });
   const counts = [
     { side: 'A' as const, player: 1, goals: 1, assists: 0, ownGoals: 0 },
     { side: 'A' as const, player: 2, goals: 1, assists: 1, ownGoals: 1 },
@@ -197,7 +238,7 @@ it('registra gols atribuíveis e amostras parciais com duração e atribuição 
   expect(management.match(saved.id).result).toEqual(saved.result);
   const corrected = management.saveMatch({ ...input, status: 'finalized', result: { ...partial, teamNames: { A: 'Coletes', B: 'Visitantes' } } }, saved.id);
   expect(corrected.result?.goals).toEqual(partial.goals);
-  management.saveMatch({ ...input, date: '2027-01-06', status: 'finalized', result: { ...partial, goals: result.goals } });
+  historicalMatch(database, management, { ...input, date: '2027-01-06', status: 'finalized', result: { ...partial, goals: result.goals } });
   const player = (await read()).players.find((p) => p.id === 1)!;
   expect(statistics(management.players(), management.matches(), 2027).trophyMetrics.get(1)?.lineGames).toBe(2);
   expect(player.goalkeeper).toMatchObject({ games: 2, partialGames: 2, fullGames: 0, conceded: 1, fullAverage: null, measuredMinutes: 30, average60: 2, cleanSheets: 0 });
@@ -279,6 +320,11 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   expect((await nextCount(next.revision)).statusCode).toBe(409);
   expect(management.match(next.id)).toMatchObject({ date: rescheduled.date, liveCounts: [] });
   expect((await nextCount(rescheduled.revision)).statusCode).toBe(200);
-  management.saveMatch({ ...input, date: rescheduled.date, status: 'cancelled' }, next.id);
+  const cancel = { ...input, date: rescheduled.date, status: 'cancelled' as const };
+  expect(() => management.saveMatch(cancel, next.id)).toThrow(/cancelamento/);
+  const before = management.match(next.id).liveCounts;
+  expect((await nextCount(rescheduled.revision)).statusCode).toBe(200);
+  expect(() => management.saveMatch({ ...cancel, cancelCounts: before }, next.id)).toThrow(/cancelamento/);
+  management.saveMatch({ ...cancel, cancelCounts: management.match(next.id).liveCounts }, next.id);
   expect(await live()).toEqual([]);
 });
