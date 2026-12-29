@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -38,6 +38,29 @@ describe('Fundação do SQLite', () => {
 });
 
 describe('API Fastify', () => {
+  it('bloqueia a gestão e as sessões até a ativação terminar, mantendo a consulta pública', async () => {
+    const marker = mkdtempSync(join(tmpdir(), 'idg-activation-'));
+    const database = openDatabase(':memory:');
+    applyMigrations(database);
+    const app = buildApp(database, false, undefined, undefined, undefined, marker);
+    const headers = { host: '127.0.0.1:5174' };
+    try {
+      for (const url of ['/api/admin/players', '/api/%61dmin/players', '/api/admin/live/1', '/api/auth/sign-in/email']) {
+        const response = await app.inject({ method: 'POST', url, headers, payload: {} });
+        expect(response.statusCode).toBe(503);
+        expect(response.headers['retry-after']).toBe('5');
+      }
+      expect((await app.inject({ url: '/api/auth/get-session', headers })).statusCode).toBe(503);
+      expect((await app.inject({ url: '/api/health' })).statusCode).toBe(200);
+      expect((await app.inject({ url: '/api/public/season', headers: { host: '127.0.0.1:5173' } })).statusCode).toBe(200);
+      rmdirSync(marker);
+      expect((await app.inject({ url: '/api/admin/players', headers })).statusCode).toBe(401);
+    } finally {
+      await app.close();
+      rmSync(marker, { force: true, recursive: true });
+    }
+  });
+
   it('responde ao health check após aplicar as migrações', async () => {
     const database = openDatabase(':memory:');
     applyMigrations(database);

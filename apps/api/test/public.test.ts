@@ -66,7 +66,7 @@ it('divulga somente a publicação confirmada, remarcação e cancelamento sem v
   expect((await read('all')).validMatches).toBe(0);
 });
 it('usa uma URL para a foto sem transportar o base64 na temporada ou no placar', async () => {
-  management.savePlayer({ name: 'Atleta 1', nickname: '', active: true, hired: false, positions: [], photo: 'data:image/png;base64,AQID' }, 1);
+  management.updatePlayer({ name: 'Atleta 1', nickname: '', active: true, hired: false, positions: [], photo: 'data:image/png;base64,AQID' }, 1, 0);
   management.saveMatch({ ...input, status: 'confirmed' });
   const data = await read();
   const url = data.players.find((p) => p.id === 1)!.photo;

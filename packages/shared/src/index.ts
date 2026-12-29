@@ -25,6 +25,7 @@ export interface PlayerInput {
 }
 export interface Player extends PlayerInput {
   id: number;
+  revision: number;
   rating: number;
   appearances: number;
   keeperRating: number | null;
@@ -96,6 +97,7 @@ export interface MatchInput {
   result: Result | null;
   cancellation: string;
   resetResult?: boolean;
+  resetCounts?: PlayerCount[];
   cancelCounts?: PlayerCount[];
 }
 export interface Strength {

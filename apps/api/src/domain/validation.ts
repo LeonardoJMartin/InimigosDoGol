@@ -39,6 +39,7 @@ export const matchSchema = z.object({
   status: z.enum(['draft', 'confirmed', 'finalized', 'cancelled']),
   selected: ids, planned: compositionSchema, result: resultSchema.nullable(), cancellation: z.string().trim().max(500),
   resetResult: z.boolean().optional(),
+  resetCounts: countsSchema.optional(),
   cancelCounts: countsSchema.optional(),
 }).strict();
 export const previewSchema = z.object({ date: matchSchema.shape.date, composition: compositionSchema, id: id.optional(),
@@ -52,6 +53,7 @@ export const drawSchema = previewSchema.omit({ effective: true }).extend({
 }).strict();
 
 export class DomainError extends Error {}
+export class PlayerConflict extends DomainError {}
 export class MatchConflict extends DomainError {
   constructor(message: string, readonly matchId?: number) { super(message); }
 }

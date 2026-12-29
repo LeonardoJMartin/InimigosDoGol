@@ -58,7 +58,7 @@ describe('Gestão e reprocessamento', () => {
   });
 
   it('exige goleiro de aluguel integral e exclusivo desde a escalação até o resultado', () => {
-    management.savePlayer({ ...player, hired: true }, 5);
+    management.updatePlayer({ ...player, hired: true }, 5, 0);
     const planned = { ...composition, B: team([5, 6, 7, 8]) };
     expect(() => management.preview('2027-01-05', planned)).toThrow(/aluguel/);
     expect(() => management.saveMatch({ ...match(undefined, planned), status: 'confirmed' })).toThrow(/aluguel/);
@@ -82,7 +82,7 @@ describe('Gestão e reprocessamento', () => {
     const next = '2027-01-12';
     const fixed = { ...composition, B: team([5, 6, 7, 8], 'fixed', 5) };
     expect(management.preview(next, fixed).strength.B.keeper).toBeCloseTo(50 + 50 / 241);
-    management.savePlayer({ ...player, hired: true }, 5);
+    management.updatePlayer({ ...player, hired: true }, 5, 0);
     const preview = management.preview(next, composition);
     expect(preview.strength.B.keeper).toBeCloseTo(70 + 30 / 241);
     const second = management.saveMatch({ ...match(next), status: 'finalized', result: result() });
@@ -181,7 +181,7 @@ describe('Gestão e reprocessamento', () => {
   });
 
   it('exige atletas ativos mesmo após salvar uma preparação e permite o histórico retroativo', () => {
-    management.savePlayer({ ...player, active: false }, 1);
+    management.updatePlayer({ ...player, active: false }, 1, 0);
     const draft = management.saveMatch(match());
     const confirmed = { ...match(), status: 'confirmed' as const };
     expect(() => management.saveMatch(confirmed)).toThrow(/ativos/);
@@ -300,9 +300,48 @@ describe('Gestão e reprocessamento', () => {
     const update = { ...match('2027-02-02'), result: saved.result };
     expect(() => management.saveMatch(update, confirmed.id)).toThrow(/remarcar/);
     expect(management.match(confirmed.id)).toEqual(saved);
-    const rescheduled = management.saveMatch({ ...update, resetResult: true }, confirmed.id);
+    expect(() => management.saveMatch({ ...update, resetResult: true }, confirmed.id)).toThrow(/placar ao vivo mudou/);
+    const rescheduled = management.saveMatch({ ...update, resetResult: true, resetCounts: saved.liveCounts }, confirmed.id);
     expect(rescheduled).toMatchObject({ date: update.date, liveCounts: [], result: null, published: confirmed.published });
     expect(management.saveMatch({ ...update, status: 'confirmed', result: null }, confirmed.id).liveCounts).toEqual([]);
+  });
+
+  it.each(['draft', 'confirmed'] as const)('protege o placar entre consulta e remarcação para %s', (status) => {
+    const saved = management.saveMatch({ ...match(), status: 'confirmed' });
+    const goal = { revision: saved.revision, side: 'A', player: 1, field: 'goals', delta: 1 } as const;
+    const first = management.changeLiveCount(saved.id, goal);
+    const input = { ...match('2027-03-02'), status, resetResult: true, resetCounts: first.counts };
+    const latest = management.changeLiveCount(saved.id, goal);
+    expect(() => management.saveMatch(input, saved.id, saved.revision)).toThrow(/placar ao vivo mudou/);
+    expect(management.match(saved.id)).toMatchObject({ date: saved.date, revision: saved.revision, liveCounts: latest.counts });
+    const updated = management.saveMatch({ ...input, resetCounts: latest.counts }, saved.id, saved.revision);
+    expect(updated).toMatchObject({ date: input.date, status, liveCounts: [] });
+    expect(updated).not.toHaveProperty('resetCounts');
+  });
+
+  it('bloqueia remover ou trocar o time do autor de um lançamento mesmo ao salvar a preparação', () => {
+    const saved = management.saveMatch({ ...match(), status: 'confirmed' });
+    const change = { revision: saved.revision, side: 'A', player: 1, field: 'ownGoals', delta: 1 } as const;
+    management.changeLiveCount(saved.id, change);
+    const before = management.match(saved.id);
+    const removed = { ...composition, A: team([2, 3, 4, 9]) };
+    const moved = { ...removed, B: team([5, 6, 7, 8, 1], 'hired', 5) };
+    for (const planned of [removed, moved]) {
+      expect(() => management.saveMatch(match(saved.date, planned), saved.id, saved.revision)).toThrow(/jogador #1/);
+      expect(management.match(saved.id)).toEqual(before);
+    }
+    management.changeLiveCount(saved.id, { ...change, delta: -1 });
+    expect(management.saveMatch(match(saved.date, removed), saved.id, saved.revision).status).toBe('draft');
+  });
+
+  it('protege assistências novas mesmo quando o placar exibido na remarcação não mudou', () => {
+    const saved = management.saveMatch({ ...match(), status: 'confirmed' });
+    const goal = { revision: saved.revision, side: 'A', player: 1, field: 'goals', delta: 1 } as const;
+    const first = management.changeLiveCount(saved.id, goal);
+    const latest = management.changeLiveCount(saved.id, { ...goal, field: 'assists', player: 2 });
+    const input = { ...match('2027-03-02'), resetResult: true, resetCounts: first.counts };
+    expect(() => management.saveMatch(input, saved.id, saved.revision)).toThrow(/placar ao vivo mudou/);
+    expect(management.match(saved.id).liveCounts).toEqual(latest.counts);
   });
 
   it('exige salvar a remarcação antes de finalizar um resultado em preparação', () => {
@@ -386,8 +425,9 @@ describe('Gestão e reprocessamento', () => {
     const athlete = management.players().find((p) => p.id === 1)!;
     expect(athlete.provisional).toBe(false);
     expect(athlete.appearances).toBe(5);
-    expect(management.savePlayer({ ...player, active: false }, 1).rating).toBe(athlete.rating);
-    expect(management.savePlayer(player, 1).appearances).toBe(5);
+    const inactive = management.updatePlayer({ ...player, active: false }, 1, athlete.revision);
+    expect(inactive.rating).toBe(athlete.rating);
+    expect(management.updatePlayer(player, 1, inactive.revision).appearances).toBe(5);
   });
 });
 
@@ -411,6 +451,12 @@ describe('Autenticação administrativa', () => {
       const session = { ...headers, cookie };
       expect((await app.inject({ method: 'POST', url: '/api/admin/players', headers: session, payload: player })).statusCode).toBe(201);
       expect((await app.inject({ url: '/api/admin/players', headers: session })).json()).toHaveLength(1);
+      const edit = (payload: object) => app.inject({ method: 'PUT', url: '/api/admin/players/1', headers: session, payload });
+      expect((await edit(player)).statusCode).toBe(400);
+      expect((await edit({ ...player, revision: 0, active: false })).json()).toMatchObject({ active: false, revision: 1 });
+      expect((await edit({ ...player, revision: 0, nickname: 'Outro' })).statusCode).toBe(409);
+      expect((await app.inject({ url: '/api/admin/players', headers: session })).json()[0])
+        .toMatchObject({ active: false, nickname: '', revision: 1 });
       const draft = { date: '2027-02-02', status: 'draft', selected: [], planned: { format: 4, A: team([]), B: team([]) }, result: null, cancellation: '' };
       expect((await app.inject({ method: 'POST', url: '/api/admin/matches', headers: session, payload: draft })).statusCode).toBe(400);
       const payload = { ...draft, requestKey: '597b8227-96a3-47c4-a85c-13897006ed41' };

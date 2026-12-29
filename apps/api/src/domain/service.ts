@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { asc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { CalibrationStatus, Composition, DrawRequest, Match, MatchInput, LiveMatch, CountField, PlayerCount, Side, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
 import { matches, matchPlayers, players, ratingHistory, seasons, settings } from '../db/schema.js';
 import { evaluate, expectedGoals, model, strength } from './rating.js';
-import { DomainError, MatchConflict, countedScore, hiredIds, validateCounts, validateComposition, validateHiredKeepers, validateMatch } from './validation.js';
+import { DomainError, MatchConflict, PlayerConflict, countedScore, hiredIds, validateCounts, validateComposition, validateHiredKeepers, validateMatch } from './validation.js';
 import { suggestDraw } from './draw.js';
 import { calibrationReport } from './calibration.js';
 
@@ -99,12 +99,17 @@ export class Management {
 
   players() { return this.db.select().from(players).orderBy(asc(players.name), asc(players.id)).all().map(playerView); }
 
-  savePlayer(input: PlayerInput, id?: number) {
-    if (id !== undefined) {
-      const row = this.db.update(players).set(input).where(eq(players.id, id)).returning().get();
-      if (!row) throw new DomainError('Jogador não encontrado.');
-      return playerView(row);
+  updatePlayer(input: PlayerInput, id: number, revision: number) {
+    const row = this.db.update(players).set({ ...input, revision: revision + 1 })
+      .where(and(eq(players.id, id), eq(players.revision, revision))).returning().get();
+    if (row) return playerView(row);
+    if (!this.db.select({ id: players.id }).from(players).where(eq(players.id, id)).get()) {
+      throw new DomainError('Jogador não encontrado.');
     }
+    throw new PlayerConflict('O jogador foi alterado em outra tela. Reabra o cadastro salvo antes de tentar novamente.');
+  }
+
+  savePlayer(input: PlayerInput) {
     const { opening } = this.replay();
     const rating = opening[input.hired || input.positions.includes('goleiro') ? 'keeper' : 'line'];
     return playerView(this.db.insert(players).values({ ...input, rating }).returning().get());
@@ -300,12 +305,17 @@ export class Management {
       }
       const rescheduled = dateChanged && (input.status === 'draft' || input.status === 'confirmed');
       const currentCounts = previous?.liveCounts ?? [];
-      const { resetResult, cancelCounts, ...matchInput } = input;
+      const { resetResult, resetCounts, cancelCounts, ...matchInput } = input;
       if (input.status === 'cancelled' && !sameCounts(cancelCounts ?? [], currentCounts)) {
         throw new MatchConflict('O placar ao vivo mudou. Confira os totais e confirme novamente o cancelamento.');
       }
-      if (rescheduled && (currentCounts.length || previous.result || input.result)) {
-        if (!resetResult) throw new MatchConflict('Confirme a limpeza do placar ao vivo e do resultado em preparação para remarcar.');
+      if (rescheduled) {
+        if (!resetResult && (currentCounts.length || previous.result || input.result)) {
+          throw new MatchConflict('Confirme a limpeza do placar ao vivo e do resultado em preparação para remarcar.');
+        }
+        if (!sameCounts(resetCounts ?? [], currentCounts)) {
+          throw new MatchConflict('O placar ao vivo mudou. Confira os totais e confirme novamente a remarcação.');
+        }
         matchInput.result = null;
       }
       if (input.status === 'finalized') {
@@ -336,7 +346,11 @@ export class Management {
       const season = Number(normalized.date.slice(0, 4));
       this.db.insert(seasons).values({ year: season }).onConflictDoNothing().run();
       const liveCounts = !rescheduled && ['confirmed', 'draft'].includes(normalized.status) ? currentCounts : [];
-      if (normalized.status === 'confirmed' && liveCounts.length) validateCounts(liveCounts, normalized.planned, { A: countedScore(liveCounts, 'A'), B: countedScore(liveCounts, 'B') });
+      if (liveCounts.length) {
+        const missing = liveCounts.find((row) => !normalized.planned[row.side].players.includes(row.player));
+        if (missing) throw new MatchConflict('O jogador #' + missing.player + ' tem lançamentos no placar ao vivo. Recoloque-o no time original ou corrija o placar antes de salvar.');
+        validateCounts(liveCounts, normalized.planned, { A: countedScore(liveCounts, 'A'), B: countedScore(liveCounts, 'B') });
+      }
       const revision = previous ? previous.revision + 1 : 0;
       const values = { ...normalized, revision, liveCounts, requestKey: previous ? previous.requestKey : normalized.requestKey, season };
       const saved = id === undefined ? this.db.insert(matches).values({ ...values, creationHash }).returning().get() :

@@ -26,7 +26,7 @@ it('restaura em ambiente isolado uma cópia consistente do banco em uso, incluin
     await backupDatabase(source, copy);
     expect(readdirSync(directory).filter((name) => name.startsWith('backup.sqlite'))).toEqual(['backup.sqlite']);
     await expect(backupDatabase(source, copy)).rejects.toThrow(/novo arquivo/);
-    management.savePlayer({ ...player, name: 'Depois do backup' }, player.id);
+    management.updatePlayer({ ...player, name: 'Depois do backup' }, player.id, player.revision);
     await backupDatabase(copy, restore);
     verifyDatabase(restore);
     const restored = openDatabase(restore);

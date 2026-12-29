@@ -36,7 +36,9 @@ Na gestão, selecione os nomes da lista do WhatsApp e atribua equipes e modalida
 
 A confirmação de escalação exige jogadores ativos, inclusive após salvar a preparação. A cada confirmação, a gestão publica a força atualizada e preserva a primeira divulgação. Ao cancelar uma partida salva, confira o placar antes de confirmar. Se houver novos lançamentos durante a confirmação, o sistema interrompe o cancelamento.
 
-Quando outra aba salvar ou finalizar a partida, use **Reabrir partida salva** para carregar a versão que está no servidor. Para remarcar, salve a nova data antes de finalizar.
+Durante a gravação, aguarde a liberação dos campos para continuar editando. Quando outra aba salvar ou finalizar a partida, use **Reabrir partida salva** para carregar a versão que está no servidor. Em Jogadores, use **Reabrir cadastro salvo** se outra pessoa tiver alterado o cadastro. Copie suas alterações locais antes de reabrir e reaplique-as após conferir a versão salva.
+
+Antes de remover ou trocar de time alguém com lançamentos ao vivo, corrija os contadores no **Placar ao vivo**. Se a partida já estiver em preparação, recoloque o atleta no time de origem e confirme a escalação para voltar ao contador. Para remarcar, salve a nova data antes de finalizar. Confira o placar exibido antes de confirmar a limpeza. Se outra pessoa lançar um gol ou uma assistência nesse intervalo, o sistema interrompe a remarcação e pede nova confirmação.
 
 Resultados antigos registrados gol a gol têm um editor de eventos que preserva a assistência e o goleiro associado a cada gol. Nos resultados em preparação desse formato, **Conferir placar ao vivo** exibe os lançamentos recentes para comparação com os eventos. A finalização é permitida a partir da data da partida no horário de Brasília. Para remarcar um jogo com placar ou resultado em preparação, confirme a limpeza dos dados provisórios. Uma correção válida atualiza a evolução cronológica.
 

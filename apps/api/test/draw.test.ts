@@ -11,7 +11,7 @@ import { provisionAdmin } from '../src/auth.js';
 import { statistics } from '../src/domain/statistics.js';
 
 const athletes = Array.from({ length: 14 }, (_, index): Player => ({
-  id: index + 1, name: 'Sintético ' + (index + 1), nickname: '', photo: '',
+  id: index + 1, revision: 0, name: 'Sintético ' + (index + 1), nickname: '', photo: '',
   positions: [(['fixo', 'ala', 'pivô'] as const)[index % 3]!], active: true, hired: false,
   rating: 20 + index * 5, keeperRating: null, appearances: index % 6, provisional: index % 6 < 5,
 }));
@@ -186,7 +186,7 @@ describe('Sugestão inteligente', () => {
       }
       const before = management.calibration();
       for (const player of roster.slice(0, 2)) {
-        management.savePlayer({ ...registration(player), positions: ['ala'] }, player.id);
+        management.updatePlayer({ ...registration(player), positions: ['ala'] }, player.id, player.revision);
       }
       expect(management.calibration().sample).toEqual(before.sample);
     } finally { db.sqlite.close(); }
@@ -251,11 +251,11 @@ describe('Sugestão inteligente', () => {
     const newComposition = { ...composition, A: team([1, 2, 3, 4, newPlayer.id]) };
     const saved = management.saveMatch(input(newComposition, '2027-01-20'));
     expect(saved.ratings.find((rating) => rating.player === newPlayer.id)?.before).toBe(newPlayer.rating);
-    management.savePlayer({ ...registration(athletes[0]!), active: false }, 1);
+    management.updatePlayer({ ...registration(athletes[0]!), active: false }, 1, 0);
     expect(management.preview(saved.date, newComposition, saved.id, true).strength).toEqual(saved.effectiveStrength);
     expect(management.saveMatch(input(newComposition, '2027-01-20'), saved.id).ratings).toEqual(saved.ratings);
     const idle = management.savePlayer({ ...registration(athletes[0]!), name: 'Outro convidado sintético' });
-    management.savePlayer({ ...registration(idle), active: false }, idle.id);
+    management.updatePlayer({ ...registration(idle), active: false }, idle.id, idle.revision);
     management.saveMatch(input(composition, '2027-01-21', 1));
     expect(management.players().find((player) => player.id === idle.id)?.rating).toBe(idle.rating);
     const additional = management.matches().find((match) => match.date === '2027-01-21')!;

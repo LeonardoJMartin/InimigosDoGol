@@ -125,15 +125,22 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     setError(''); setSuccess(''); setPending(true);
     try {
       const input = { ...form, status };
-      if (status === 'cancelled' && id) {
+      const clearing = rescheduling && form.resetResult && (status === 'confirmed' || status === 'draft');
+      if (id && (status === 'cancelled' || clearing)) {
         const latest = await api<Match>('admin/matches/' + id);
-        if (latest.revision !== form.revision) throw new Error('A partida foi alterada. Reabra a partida salva antes de cancelar.');
+        if (latest.revision !== form.revision) throw new Error('A partida foi alterada. Reabra a partida salva antes de tentar novamente.');
         const counts = latest.liveCounts ?? [];
-        const warning = counts.length
-          ? 'O placar ao vivo está em ' + countScore(counts, 'A') + ' × ' + countScore(counts, 'B') + '. Os lançamentos serão apagados.'
-          : latest.status === 'finalized' ? 'O resultado sairá das estatísticas e os ratings serão recalculados.' : '';
-        if (!window.confirm('Cancelar a partida #' + id + '? ' + warning)) return;
-        input.cancelCounts = counts;
+        const score = countScore(counts, 'A') + ' × ' + countScore(counts, 'B');
+        if (clearing) {
+          if (counts.length && !window.confirm('Remarcar a partida #' + id + '? O placar ao vivo está em ' + score + '. Os lançamentos e o resultado em preparação serão apagados.')) return;
+          input.resetCounts = counts;
+        } else {
+          const warning = counts.length
+            ? 'O placar ao vivo está em ' + score + '. Os lançamentos serão apagados.'
+            : latest.status === 'finalized' ? 'O resultado sairá das estatísticas e os ratings serão recalculados.' : '';
+          if (!window.confirm('Cancelar a partida #' + id + '? ' + warning)) return;
+          input.cancelCounts = counts;
+        }
       }
       delete input.plannedEditVersion;
       delete input.drawHistory;
@@ -179,7 +186,9 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
         </button>)}</div>
         {!visible.length && <p className="muted">Nenhuma partida registrada nesta temporada.</p>}
       </Card>
-      <Card className="management-card match-editor">
+      <Card className="management-card match-editor" aria-busy={pending}>
+        {pending && <p role="status">Aguarde enquanto a partida é atualizada…</p>}
+        <fieldset className="contents" disabled={pending} inert={pending}>
         <h2>{id ? 'Partida #' + id + ' · ' + statusLabel[saved?.status ?? form.status] : 'Nova partida'}</h2>
         {needsReopen && <p className="form-error">Há alterações de outra tela. Reabra a partida salva para continuar.</p>}
         {id !== undefined && <Button variant="outline" disabled={pending} onClick={() => void reopen()}>Reabrir partida salva</Button>}
@@ -198,6 +207,11 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
             {playerName(player)}{!player.active && ' (inativo)'}</label>)}</div>
         <p>{form.selected.length} selecionados</p>
         <h3>Escalação planejada</h3>
+        {!rescheduling && saved?.liveCounts?.filter((row) => !form.planned[row.side].players.includes(row.player)).map((row) =>
+          <p key={row.side + ':' + row.player} className="form-error">
+            Recoloque {playerName(players.find((p) => p.id === row.player), row.player)} no {defaultTeamNames[row.side]} para preservar os lançamentos ao vivo.
+            {saved.status === 'draft' && ' Para corrigir o placar, confirme a escalação novamente.'}
+          </p>)}
         <CompositionEditor key={editSession + ':' + form.requestKey + ':' + form.plannedEditVersion} prefix="planejado" composition={form.planned} players={editingRoster(players, final ? saved?.planned : undefined)}
           selected={form.selected} onChange={(planned) => setForm({ ...form, planned })} />
         <StrengthPanel preview={preview} withoutTeam={withoutTeam} /><RatingInfo model={preview?.model ?? null} />
@@ -235,6 +249,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
         <label>Motivo (opcional)<input value={form.cancellation} onChange={(e) => setForm({ ...form, cancellation: e.target.value })} /></label>
         {dateChanged && <p className="muted">Salve a nova data ou volte à data salva antes de cancelar a partida.</p>}
         <Button disabled={blocked || dateChanged} variant="outline" onClick={() => void save('cancelled')}>Cancelar partida</Button>
+        </fieldset>
         {error && <p role="alert" className="form-error">{error}</p>}{success && <p role="status" className="form-success">{success}</p>}
       </Card>
     </div>

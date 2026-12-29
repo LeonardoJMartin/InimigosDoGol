@@ -7,8 +7,9 @@ const zones = { A: 'Time colete', B: 'Time sem colete', pool: 'Sem time' };
 export const tile = (page: Page, player: Player) =>
   page.getByRole('button', { name: 'Mover ' + player.name + ' · #' + player.id, exact: true });
 
-export async function moveTo(page: Page, player: Player, zone: Side | 'pool') {
-  await tile(page, player).click();
+export async function moveTo(page: Page, player: Player, zone: Side | 'pool', afterDrag = false) {
+  // O dnd-kit suprime cliques por 50 ms após soltar o card. Simule um novo gesto completo.
+  await tile(page, player).click({ delay: afterDrag ? 75 : 0 });
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: zones[zone], exact: true }).click();
   await expect(tile(page, player)).toHaveAttribute('data-zone', zone);
@@ -50,7 +51,7 @@ export async function exerciseCards(page: Page, info: TestInfo) {
   await expect(page.getByRole('alert').filter({ hasText: 'já tem um goleiro de aluguel' })).toBeVisible();
   await expect(tile(page, second)).toHaveAttribute('data-zone', 'B');
   await expect(tile(page, first)).toHaveAttribute('data-zone', 'A');
-  await moveTo(page, first, 'pool');
+  await moveTo(page, first, 'pool', true);
   await expect(checkbox(first)).toBeChecked();
   await moveTo(page, first, 'A');
   await checkbox(first).uncheck();

@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import type { Match, Result } from '../packages/shared/src/index';
+import { randomUUID } from 'node:crypto';
+import type { Match, Player, Result } from '../packages/shared/src/index';
 
 export async function exerciseRecovery(page: Page, admin: string, source: Match) {
   const url = admin + '/api/admin/matches';
@@ -68,4 +69,83 @@ export async function exerciseRecovery(page: Page, admin: string, source: Match)
   await expect(page.getByText(/^Partida salva\./)).toBeVisible();
   const stored = await (await page.request.get(endpoint)).json() as Match;
   expect(stored.result).toMatchObject({ score: result.score, counts: result.counts, keepers: [] });
+}
+
+export async function exerciseConflicts(page: Page, admin: string, source: Match, player: Player) {
+  const headers = { origin: admin };
+  const api = admin + '/api/admin';
+  const created = await page.request.post(api + '/matches', { headers, data: {
+    requestKey: randomUUID(), date: '2029-10-01', status: 'confirmed', planned: source.planned,
+    selected: source.selected, cancellation: '', result: null,
+  } });
+  expect(created.status()).toBe(201);
+  const match = await created.json() as Match;
+  const endpoint = api + '/matches/' + match.id;
+  const goal = () => page.request.post(api + '/live/' + match.id, { headers, data: {
+    revision: match.revision, side: 'A', player: player.id, field: 'goals', delta: 1,
+  } });
+  expect((await goal()).status()).toBe(200);
+  await page.goto(admin + '/partidas');
+  await page.getByRole('button', { name: new RegExp('#' + match.id + '\\b') }).click();
+  const selected = page.getByLabel(player.name + ' · #' + player.id, { exact: true });
+  const save = page.getByRole('button', { name: 'Salvar preparação', exact: true });
+  await selected.uncheck();
+  await save.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'tem lançamentos' })).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Reabrir partida salva' }).click();
+  await expect(selected).toBeChecked();
+  const date = page.getByLabel('Data local');
+  await date.fill('2029-10-02');
+  await page.getByLabel(/Limpar o placar ao vivo/).check();
+  // Outro administrador lança um gol após a leitura que gera a confirmação.
+  const confirm = page.waitForEvent('dialog').then(async (dialog) => {
+    expect((await goal()).status()).toBe(200);
+    await dialog.accept();
+    return dialog.message();
+  });
+  await save.click();
+  expect(await confirm).toContain('1 × 0');
+  await expect(page.getByRole('alert').filter({ hasText: 'O placar ao vivo mudou' })).toBeVisible();
+  expect(await (await page.request.get(endpoint)).json()).toMatchObject({ date: match.date, liveCounts: [{ goals: 2 }] });
+
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(endpoint, async (route) => {
+    if (route.request().method() === 'PUT') await delayed;
+    await route.continue();
+  }, { times: 2 });
+  const started = page.waitForRequest((req) => req.url() === endpoint && req.method() === 'PUT');
+  const retry = page.waitForEvent('dialog').then(async (dialog) => { await dialog.accept(); return dialog.message(); });
+  await save.click();
+  expect(await retry).toContain('2 × 0');
+  await started;
+  try {
+    await expect(date).toBeDisabled();
+    await expect(selected).toBeDisabled();
+    await expect(page.locator('.match-editor fieldset[inert]')).toHaveCount(1);
+  } finally { release(); }
+  await expect(page.getByText('Partida salva. Em preparação.', { exact: true })).toBeVisible();
+  await expect(date).toBeEnabled();
+  expect(await (await page.request.get(endpoint)).json()).toMatchObject({ date: '2029-10-02', liveCounts: [] });
+
+  await page.goto(admin + '/jogadores');
+  await page.getByLabel('Buscar jogador').fill('#' + player.id);
+  await page.locator('.record').filter({ hasText: player.name + ' · #' + player.id }).getByText('Editar').click();
+  await page.getByLabel('Apelido').fill('Edição local');
+  const { name, positions, photo, hired, revision } = player;
+  const url = api + '/players/' + player.id;
+  expect((await page.request.put(url, { headers, data: { name, positions, photo, hired, revision, active: false, nickname: '' } })).status()).toBe(200);
+  const savePlayer = page.getByRole('button', { name: 'Salvar jogador' });
+  await savePlayer.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'O jogador foi alterado' })).toBeVisible();
+  await expect(page.getByLabel('Apelido')).toHaveValue('Edição local');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Reabrir cadastro salvo' }).click();
+  await expect(page.getByLabel('Ativo', { exact: true })).not.toBeChecked();
+  await page.getByLabel('Apelido').fill('Edição revisada');
+  await savePlayer.click();
+  await expect(page.getByText(name + ' (Edição revisada) · #' + player.id, { exact: true })).toBeVisible();
+  const roster = await (await page.request.get(api + '/players')).json() as Player[];
+  expect(roster.find((p) => p.id === player.id)).toMatchObject({ nickname: 'Edição revisada', active: false, revision: revision + 2 });
 }

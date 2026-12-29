@@ -21,6 +21,7 @@ jobs:
       - run: pnpm db:migrate
       - run: pnpm check
       - run: bash deploy/test/publication-retry.sh
+      - run: bash deploy/test/activation.sh
       - name: Empacotar API para Linux x86-64
         run: |
           pnpm --filter @idg/api deploy --prod --legacy --config.hoist=false .artifacts/api

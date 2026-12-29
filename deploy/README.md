@@ -70,7 +70,11 @@ Para atualizar a VPS já ativa, o auxiliar `deploy/deploy-publication-release.sh
 
 Se o SHA já estiver ativo, a repetição verifica a API, o timer de backup, as rotas pública e administrativa e os serviços do MyFinances. Uma verificação malsucedida encerra o comando com erro.
 
-Após ativar a versão que introduz revisões de partidas, recarregue as abas da gestão abertas antes da atualização. O frontend anterior envia gravações sem a revisão exigida pela API atual.
+O script de ativação exige o módulo `api/dist/activation.js` na versão candidata. Enquanto o diretório `/run/inimigos-do-gol-activating` existir, a API responde com HTTP 503 nas rotas de gestão e autenticação. As consultas públicas e a verificação de saúde continuam disponíveis assim que a API inicia. O script confere o bloqueio e ativa o agendamento de backup antes de liberar a gestão. Depois da liberação, falhas nas verificações externas não restauram o banco automaticamente.
+
+Se uma interrupção deixar o diretório de ativação presente, confirme que não há publicação em andamento, confira a versão ativa, a integridade do banco, a saúde da API e o timer de backup. Resolva qualquer falha ou conclua a recuperação antes de liberar a gestão com `sudo rmdir /run/inimigos-do-gol-activating`. Confirme que a consulta administrativa sem sessão voltou a responder com HTTP 401.
+
+A migração `0008_player_revision` inicia os cadastros existentes na revisão zero. Após a atualização, recarregue as abas da gestão abertas antes da publicação para enviar as revisões exigidas pela API ao editar jogadores e partidas.
 
 No Windows, configure o destino com `$env:IDG_SSH_TARGET = 'usuario@servidor'` ou informe o destino quando solicitado. Use um acesso SSH já configurado. Para publicar, informe o SHA da execução aprovada e a pasta dos três ZIPs. O atalho de atualização da home usa o mesmo procedimento para ativar uma versão completa do CI.
 

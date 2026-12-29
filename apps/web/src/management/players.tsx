@@ -35,7 +35,7 @@ export function PlayersPage() {
   const [matches, setMatches] = useState<Match[]>([]);
   const [model, setModel] = useState<RatingModel | null>(null);
   const [query, setQuery] = useState('');
-  const [editing, setEditing] = useState<number | undefined>();
+  const [editing, setEditing] = useState<Pick<Player, 'id' | 'revision'>>();
   const [form, setForm] = useState<PlayerInput>(empty);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -45,14 +45,27 @@ export function PlayersPage() {
   }
   useEffect(() => { void refresh().catch((error: unknown) => setError(message(error))); }, []);
   function edit(player: Player) {
-    setEditing(player.id);
+    setError('');
+    setEditing({ id: player.id, revision: player.revision });
     setForm({ name: player.name, nickname: player.nickname, photo: player.photo, positions: player.positions, hired: player.hired, active: player.active });
   }
-  function reset() { setEditing(undefined); setForm(empty); }
+  function reset() { setEditing(undefined); setForm(empty); setError(''); }
+  async function reopen() {
+    if (!editing || !window.confirm('Reabrir o cadastro salvo e descartar as alterações deste formulário?')) return;
+    setPending(true);
+    try {
+      const roster = await api<Player[]>('admin/players');
+      setPlayers(roster);
+      const saved = roster.find((player) => player.id === editing.id);
+      if (!saved) throw new Error('Jogador não encontrado.');
+      edit(saved);
+    } catch (error) { setError(message(error)); } finally { setPending(false); }
+  }
   async function save(event: FormEvent) {
     event.preventDefault(); setError(''); setPending(true);
     try {
-      await api('admin/players' + (editing ? '/' + editing : ''), editing ? 'PUT' : 'POST', form);
+      if (editing) await api('admin/players/' + editing.id, 'PUT', { ...form, revision: editing.revision });
+      else await api('admin/players', 'POST', form);
       reset(); await refresh();
     } catch (error) { setError(message(error)); } finally { setPending(false); }
   }
@@ -62,8 +75,8 @@ export function PlayersPage() {
     <RatingInfo model={model} />
     <div className="management-grid">
       <Card className="management-card">
-        <h2>{editing ? 'Editar jogador #' + editing : 'Novo jogador'}</h2>
-        <form className="form-stack" onSubmit={(event) => void save(event)}>
+        <h2>{editing ? 'Editar jogador #' + editing.id : 'Novo jogador'}</h2>
+        <form className="form-stack" inert={pending} onSubmit={(event) => void save(event)}>
           <label>Nome<input required maxLength={150} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <label>Apelido<input value={form.nickname} onChange={(e) => setForm({ ...form, nickname: e.target.value })} /></label>
           <label>Foto (opcional)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => {
@@ -81,7 +94,10 @@ export function PlayersPage() {
           <label className="check-label"><input type="checkbox" checked={form.hired} onChange={(e) => setForm({ ...form, hired: e.target.checked })} />Goleiro de aluguel</label>
           <label className="check-label"><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />Ativo</label>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="row"><Button disabled={pending} type="submit">Salvar jogador</Button>{editing && <Button type="button" variant="outline" onClick={reset}>Novo cadastro</Button>}</div>
+          <div className="row"><Button disabled={pending} type="submit">Salvar jogador</Button>{editing && <>
+            <Button type="button" variant="outline" onClick={() => void reopen()}>Reabrir cadastro salvo</Button>
+            <Button type="button" variant="outline" onClick={reset}>Novo cadastro</Button>
+          </>}</div>
         </form>
       </Card>
       <Card className="management-card"><h2>Cadastro de jogadores ({players.length})</h2>
@@ -91,7 +107,7 @@ export function PlayersPage() {
           <div className="row">{player.photo && <img className="avatar" src={player.photo} alt="" />}<strong>{playerName(player)}</strong></div>
           <p>{player.active ? 'Ativo' : 'Inativo'} · Rating {player.rating.toFixed(1)} {player.provisional ? '(provisório)' : ''} · {player.appearances} partidas</p>
           <p>{player.positions.join(', ')} {player.hired && '· Goleiro de aluguel'}</p>
-          <div className="row"><Button variant="outline" onClick={() => edit(player)}>Editar</Button></div>
+          <div className="row"><Button disabled={pending} variant="outline" onClick={() => edit(player)}>Editar</Button></div>
           <details><summary>Histórico</summary>{matches.filter((m) => m.status === 'finalized' && m.ratings.some((r) => r.player === player.id)).map((m) => {
             const rating = m.ratings.find((r) => r.player === player.id)!;
             return <p key={m.id}>{m.date} · {m.result?.score.A} × {m.result?.score.B} · {rating.before.toFixed(1)} → {rating.after.toFixed(1)}</p>;

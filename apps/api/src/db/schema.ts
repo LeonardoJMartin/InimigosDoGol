@@ -46,6 +46,7 @@ export const administrators = sqliteTable('administrators', {
 });
 export const players = sqliteTable('players', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  revision: integer('revision').notNull().default(0),
   name: text('name').notNull(), nickname: text('nickname').notNull(), photo: text('photo').notNull(),
   positions: text('positions', { mode: 'json' }).$type<Position[]>().notNull(),
   hired: integer('hired', { mode: 'boolean' }).notNull(),

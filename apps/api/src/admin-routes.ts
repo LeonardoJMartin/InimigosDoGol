@@ -1,24 +1,29 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Management } from './domain/service.js';
-import { DomainError, MatchConflict, countChangeSchema, drawSchema, matchRevision, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
+import { DomainError, MatchConflict, PlayerConflict, countChangeSchema, drawSchema, matchRevision, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
 import { model } from './domain/rating.js';
 import { seasonData, seasonQuery } from './public-routes.js';
 
 const routeId = z.object({ id: z.coerce.number().int().positive() });
 const matchUpdate = matchSchema.extend({ revision: matchRevision });
+const playerUpdate = playerSchema.extend({ revision: z.number().int().nonnegative() });
 
 export function registerAdminRoutes(app: FastifyInstance, management: Management) {
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof z.ZodError) return reply.code(400).send({ message: error.issues.map((issue) => issue.path.join('.') + ' — ' + issue.message).join('; ') });
     if (error instanceof MatchConflict) return reply.code(409).send({ message: error.message, matchId: error.matchId });
+    if (error instanceof PlayerConflict) return reply.code(409).send({ message: error.message });
     if (error instanceof DomainError) return reply.code(400).send({ message: error.message });
     request.log.error(error);
     return reply.code(500).send({ message: 'Não foi possível concluir a operação.' });
   });
   app.get('/api/admin/players', () => management.players());
   app.post('/api/admin/players', (request, reply) => reply.code(201).send(management.savePlayer(playerSchema.parse(request.body))));
-  app.put('/api/admin/players/:id', (request) => management.savePlayer(playerSchema.parse(request.body), routeId.parse(request.params).id));
+  app.put('/api/admin/players/:id', (request) => {
+    const { revision, ...input } = playerUpdate.parse(request.body);
+    return management.updatePlayer(input, routeId.parse(request.params).id, revision);
+  });
   app.get('/api/admin/seasons', () => management.seasons());
   app.get('/api/admin/live', () => management.liveMatches());
   app.post('/api/admin/live/:id', (request) => management.changeLiveCount(routeId.parse(request.params).id, countChangeSchema.parse(request.body)));

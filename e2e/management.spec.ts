@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import type { Match, Player, Side } from '../packages/shared/src/index';
 import { exerciseDraw } from './draw-flow';
-import { exerciseRecovery } from './recovery';
+import { exerciseConflicts, exerciseRecovery } from './recovery';
 import { exerciseCards, moveTo, tile } from './planned-pitch';
 import { localOrigin, ports } from './origins';
 
@@ -67,7 +67,7 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await touch.detach();
     await expect(first).toHaveAttribute('data-zone', 'A');
-    await moveTo(page, plannedStarter, 'pool');
+    await moveTo(page, plannedStarter, 'pool', true);
     await first.tap();
     await page.getByRole('dialog').getByRole('button', { name: 'Time colete' }).tap();
   }
@@ -345,4 +345,5 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await test.step('Verificar goleiros, foco dos cards e persistência da escalação incompleta', () => exerciseCards(page, info));
   await test.step('Recuperar uma criação alterada e corrigir um rascunho antigo', () => exerciseRecovery(page, admin, liveMatch));
+  await test.step('Proteger o placar e o cadastro durante edições simultâneas', () => exerciseConflicts(page, admin, liveMatch, plannedStarter));
 });

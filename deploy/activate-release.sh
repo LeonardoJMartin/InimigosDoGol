@@ -2,31 +2,6 @@
 set -Eeuo pipefail
 umask 0077
 
-# Execute como root após preparar o diretório da versão e instalar as unidades.
-[[ $# == 1 && $1 =~ ^[0-9a-f]{7,40}$ && $EUID == 0 ]]
-base=/srv/inimigos-do-gol
-release="$base/releases/$1"
-database=/var/lib/inimigos-do-gol/production.sqlite
-backup_dir=/var/backups/inimigos-do-gol
-node=/opt/inimigos-do-gol/node/bin/node
-service=inimigos-do-gol.service
-timer=inimigos-do-gol-backup.timer
-account=inimigos-do-gol
-
-exec 9>/run/lock/inimigos-do-gol-deploy.lock
-flock -n 9
-[[ -f "$release/api/dist/server.js" && -f "$release/web-public/index.html" && -f "$release/web-admin/index.html" ]]
-[[ "$(uname -m)" == x86_64 && "$("$node" -p 'process.versions.node.split(".")[0]')" == 24 ]]
-[[ ! -e "$base/current" || -L "$base/current" ]]
-previous=
-if [[ -L "$base/current" ]]; then previous=$(readlink -f "$base/current"); fi
-[[ -z "$previous" || "$previous" == "$base/releases/"* ]]
-[[ "$previous" != "$release" ]]
-
-set -a
-source /etc/inimigos-do-gol/api.env
-set +a
-[[ "$DATABASE_PATH" == "$database" && "$HOST" == 127.0.0.1 && "$PORT" == 3137 ]]
 run_api() { runuser -u "$account" --preserve-environment -- "$node" "$@"; }
 swap_link() {
   ln -s "$1" "$base/.current-$PPID-$$" || return 1
@@ -46,6 +21,77 @@ health() {
   return 1
 }
 
+rollback() {
+  trap - ERR
+  set +e
+  echo 'Falha de ativação. Restaurando a versão anterior.' >&2
+  systemctl stop "$service" || exit 2
+  [[ "$(systemctl show "$service" -p MainPID --value)" == 0 ]] || exit 2
+  if [[ -n "$snapshot" ]]; then
+    # O serviço está parado. Preserve o estado que falhou para diagnóstico.
+    failed="$backup_dir/failed-$(date -u +%Y%m%dT%H%M%SZ)-${release##*/}"
+    install -d -m 0700 "$failed" || exit 2
+    for file in "$database" "$database-wal" "$database-shm"; do
+      if [[ -e "$file" ]]; then mv "$file" "$failed/" || exit 2; fi
+    done
+    install -o "$account" -g "$account" -m 0600 "$snapshot" "$database" || exit 2
+    if ! run_api "$release/api/dist/db/backup-cli.js" verify "$database"; then exit 2; fi
+  fi
+  if [[ -d "$marker" ]]; then rmdir "$marker" || exit 2; fi
+  if [[ -n "$previous" ]]; then
+    swap_link "$previous" || exit 2
+    systemctl start "$service" "$timer" || exit 2
+    health || exit 2
+  elif [[ -L "$base/current" ]]; then
+    unlink "$base/current"
+  fi
+  exit 1
+}
+
+activate_candidate() {
+  trap rollback ERR
+  mkdir "$marker"
+  run_api "$release/api/dist/db/migrate.js"
+  swap_link "$release"
+  systemctl start "$service"
+  health
+  [[ "$(curl -sS --max-time 5 -H 'Host: gestao.inimigosdogol.com.br' -o /dev/null -w '%{http_code}' http://127.0.0.1:3137/api/admin/players)" == 503 ]]
+  systemctl enable "$service" "$timer"
+  systemctl start "$timer"
+  # Depois de liberar a gestão, nenhuma falha pode restaurar a cópia anterior.
+  trap - ERR
+  rmdir "$marker"
+}
+
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return; fi
+
+# Execute como root após preparar o diretório da versão e instalar as unidades.
+[[ $# == 1 && $1 =~ ^[0-9a-f]{7,40}$ && $EUID == 0 ]]
+base=/srv/inimigos-do-gol
+release="$base/releases/$1"
+database=/var/lib/inimigos-do-gol/production.sqlite
+backup_dir=/var/backups/inimigos-do-gol
+node=/opt/inimigos-do-gol/node/bin/node
+service=inimigos-do-gol.service
+timer=inimigos-do-gol-backup.timer
+account=inimigos-do-gol
+marker=/run/inimigos-do-gol-activating
+
+exec 9>/run/lock/inimigos-do-gol-deploy.lock
+flock -n 9
+[[ -f "$release/api/dist/server.js" && -f "$release/web-public/index.html" && -f "$release/web-admin/index.html" ]]
+[[ -f "$release/api/dist/activation.js" && ! -e "$marker" ]] || { echo 'Verifique a proteção de ativação da API e o marcador de manutenção.' >&2; exit 1; }
+[[ "$(uname -m)" == x86_64 && "$("$node" -p 'process.versions.node.split(".")[0]')" == 24 ]]
+[[ ! -e "$base/current" || -L "$base/current" ]]
+previous=
+if [[ -L "$base/current" ]]; then previous=$(readlink -f "$base/current"); fi
+[[ -z "$previous" || "$previous" == "$base/releases/"* ]]
+[[ "$previous" != "$release" ]]
+
+set -a
+source /etc/inimigos-do-gol/api.env
+set +a
+[[ "$DATABASE_PATH" == "$database" && "$HOST" == 127.0.0.1 && "$PORT" == 3137 ]]
 systemctl stop "$timer"
 # Aguarde uma eventual execução do backup sem finalizar o processo à força.
 for attempt in {1..120}; do
@@ -75,37 +121,5 @@ if [[ -f "$database" ]]; then
   fi
 fi
 
-rollback() {
-  trap - ERR
-  set +e
-  echo 'Falha de ativação. Restaurando a versão anterior.' >&2
-  systemctl stop "$service" || exit 2
-  [[ "$(systemctl show "$service" -p MainPID --value)" == 0 ]] || exit 2
-  if [[ -n "$snapshot" ]]; then
-    # O serviço está parado. Preserve o estado que falhou para diagnóstico.
-    failed="$backup_dir/failed-$(date -u +%Y%m%dT%H%M%SZ)-$1"
-    install -d -m 0700 "$failed" || exit 2
-    for file in "$database" "$database-wal" "$database-shm"; do
-      if [[ -e "$file" ]]; then mv "$file" "$failed/" || exit 2; fi
-    done
-    install -o "$account" -g "$account" -m 0600 "$snapshot" "$database" || exit 2
-    if ! run_api "$release/api/dist/db/backup-cli.js" verify "$database"; then exit 2; fi
-  fi
-  if [[ -n "$previous" ]]; then
-    swap_link "$previous" || exit 2
-    systemctl start "$service" "$timer" || exit 2
-    health || exit 2
-  elif [[ -L "$base/current" ]]; then
-    unlink "$base/current"
-  fi
-  exit 1
-}
-trap rollback ERR
-run_api "$release/api/dist/db/migrate.js"
-swap_link "$release"
-systemctl start "$service"
-health
-systemctl enable "$service" "$timer"
-systemctl start "$timer"
-trap - ERR
+activate_candidate
 echo "Versão $1 ativa."

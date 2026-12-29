@@ -57,6 +57,13 @@
       "when": 1798121932005,
       "tag": "0007_match_creation_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798557728652,
+      "tag": "0008_player_revision",
+      "breakpoints": true
     }
   ]
 }
