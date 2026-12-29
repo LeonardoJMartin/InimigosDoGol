@@ -13,7 +13,7 @@ const count = z.number().int().min(0).max(200);
 const countsSchema = z.array(z.object({ side, player: id, goals: count, assists: count, ownGoals: count }).strict()).max(200);
 const matchDate = z.iso.date().refine((value) => Number(value.slice(0, 4)) >= 2027, 'A temporada inicial é 2027.');
 export const matchRevision = z.number().int().nonnegative();
-export const countChangeSchema = z.object({ revision: matchRevision, side, player: id,
+export const countChangeSchema = z.object({ actionId: z.uuid(), revision: matchRevision, liveRevision: matchRevision, side, player: id,
   field: z.enum(['goals', 'assists', 'ownGoals']), delta: z.union([z.literal(1), z.literal(-1)]) }).strict();
 const resultSchema = z.object({
   teamNames: z.object({ A: z.string().trim().max(60), B: z.string().trim().max(60) }).strict().optional(),

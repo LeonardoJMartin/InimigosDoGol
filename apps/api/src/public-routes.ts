@@ -64,6 +64,10 @@ export function registerPublicRoutes(app: FastifyInstance, management: Managemen
     if (!data) return reply.code(404).send({ message: 'Foto indisponível.' });
     return reply.header('X-Content-Type-Options', 'nosniff').type(data[1]!).send(Buffer.from(data[2]!, 'base64'));
   });
+  app.get('/api/public/home', (request, reply) => {
+    if (authorize(request, reply)) return reply;
+    return management.home();
+  });
   app.get('/api/public/live', (request, reply) => {
     if (authorize(request, reply)) return reply;
     return management.liveMatches();

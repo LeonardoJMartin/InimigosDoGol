@@ -70,9 +70,19 @@ export interface PlayerCount {
   ownGoals: number;
 }
 export type CountField = 'goals' | 'assists' | 'ownGoals';
+export interface LiveChange {
+  actionId: string;
+  revision: number;
+  liveRevision: number;
+  side: Side;
+  player: number;
+  field: CountField;
+  delta: 1 | -1;
+}
 export interface LiveMatch {
   id: number;
   revision: number;
+  liveRevision: number;
   date: string;
   composition: Composition;
   counts: PlayerCount[];
@@ -131,6 +141,7 @@ export interface Match extends MatchInput {
   revision: number;
   season: number;
   liveCounts?: PlayerCount[];
+  liveRevision: number;
   published: PublishedLineup | null;
   lastPublished: PublishedLineup | null;
   effectiveStrength: MatchStrength | null;
@@ -306,4 +317,11 @@ export interface PublicSeason {
   pairs: PairStatistics[];
   trophiesPublic: boolean;
   trophies?: TrophyRanking[];
+}
+export interface HomeSummary {
+  validMatches: number;
+  drawAvailable: boolean;
+  requiredMatches: number;
+  next: Pick<PublicMatch, 'date' | 'status'> | null;
+  latest: { id: number; date: string; played: Pick<Result, 'score' | 'teamNames'> } | null;
 }

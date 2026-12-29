@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Button } from '../components/ui/button';
 import type { CalibrationEntry, CalibrationKey, CalibrationStatus } from '@idg/shared';
 import { Card } from '../components/ui/card';
 import { api, message } from './api';
@@ -91,12 +92,17 @@ function CalibrationDetails({ data }: { data: CalibrationStatus }) {
 export function CalibrationPanel() {
   const [data, setData] = useState<CalibrationStatus | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
-    void api<CalibrationStatus>('admin/calibration').then(setData).catch((failure: unknown) => setError(message(failure)));
-  }, []);
+  const [pending, setPending] = useState(false);
+  async function load() {
+    setPending(true); setError('');
+    try { setData(await api<CalibrationStatus>('admin/calibration')); }
+    catch (failure) { setError(message(failure)); }
+    finally { setPending(false); }
+  }
   return <Card className="management-card calibration-panel">
     <div className="row"><h2>Calibração da escalação</h2>{data && <span className="public-badge">Modelo {data.modelVersion}</span>}</div>
-    {error ? <p role="alert" className="form-error">{error}</p> : !data ? <p role="status">Analisando partidas…</p> : <>
+    <Button variant="outline" disabled={pending} onClick={() => void load()}>{data ? 'Atualizar análise' : 'Analisar partidas'}</Button>
+    {error ? <p role="alert" className="form-error">{error}</p> : pending ? <p role="status">Analisando partidas…</p> : data && <>
       <div className="calibration-overview">
         <div><span>Recomendação</span><strong>{data.recommendation === 'ready' && Object.values(data.metrics).some((metric) => metric.grade === 'watch')
           ? 'Aprovação com ressalvas' : recommendations[data.recommendation]}</strong>

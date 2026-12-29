@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Trophy } from 'lucide-react';
-import type { Composition, PublicMatch, PublicSeason, PublicPlayer, PublicStatistics, MatchStrength, RatingModel, TeamNames } from '@idg/shared';
+import type { Composition, HomeSummary, PublicMatch, PublicSeason, PublicPlayer, PublicStatistics, MatchStrength, RatingModel, TeamNames } from '@idg/shared';
 import { Card } from '../components/ui/card';
 import { Home } from '../components/pages';
 import type { NavigationItem } from '../components/shell';
@@ -34,11 +34,11 @@ const rankingMetrics = [
 ] as const satisfies readonly (readonly [Metric, string])[];
 type RankingMetric = typeof rankingMetrics[number][0];
 
-export function PublicData({ title, children, filter = true, annual = false, admin = false }: { title?: string; children: (data: PublicSeason) => ReactNode; filter?: boolean; annual?: boolean; admin?: boolean }) {
+export function PublicData({ title, children, annual = false, admin = false }: { title?: string; children: (data: PublicSeason) => ReactNode; annual?: boolean; admin?: boolean }) {
   const [search, setSearch] = useSearchParams();
   const { hash } = useLocation();
   const requested = search.get('temporada');
-  const season = filter ? (annual && requested === 'all' ? '' : requested ?? '') : 'all';
+  const season = annual && requested === 'all' ? '' : requested ?? '';
   const [state, setState] = useState<{ data?: PublicSeason; error?: string; season: string }>({ season });
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -53,22 +53,22 @@ export function PublicData({ title, children, filter = true, annual = false, adm
     if (data && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [data, hash]);
   return <>{title && <h1 className="page-title">{title}</h1>}
-    {data && <>{filter && <label className="public-filter">Temporada
+    {data && <><label className="public-filter">Temporada
       <select value={String(data.season)} onChange={(e) => setSearch((previous) => {
         const next = new URLSearchParams(previous); next.set('temporada', e.target.value); return next;
       })}>{!annual && <option value="all">Todo o histórico</option>}
         {data.seasons.map((year) => <option key={year}>{year}</option>)}
         {data.season !== 'all' && !data.seasons.includes(data.season) && <option>{data.season}</option>}
-      </select></label>}{children(data)}</>}
+      </select></label>{children(data)}</>}
     {!data && (state.season === season && state.error ? <Card className="management-card" role="alert">
       <p>{state.error}</p><button className="public-link" onClick={() => { setState({ season }); setRetry(retry + 1); }}>Tentar novamente</button>
     </Card> : <p className="public-loading" role="status">Carregando informações…</p>)}
   </>;
 }
 
-function Calibration({ data }: { data: PublicSeason }) {
+function Calibration({ data }: { data: PublicSeason | HomeSummary }) {
   if (data.drawAvailable) return <p className="calibration-note">Modelo de escalação validado · {data.validMatches} partidas válidas no histórico.</p>;
-  return <p className="calibration-note">Fase de calibração · {data.validMatches} partidas válidas coletadas (amostra inicial de {data.model.calibrationGames}).
+  return <p className="calibration-note">Fase de calibração · {data.validMatches} partidas válidas coletadas (amostra inicial de {'requiredMatches' in data ? data.requiredMatches : data.model.calibrationGames}).
     {' '}Sorteio inteligente indisponível até a validação do modelo.</p>;
 }
 function playerPath(id: number, season: PublicSeason['season']) { return '/jogadores?atleta=' + id + '&temporada=' + season; }
@@ -136,15 +136,24 @@ function LineupCard({ match, data }: { match: PublicMatch; data: PublicSeason })
 function Empty({ children }: { children: ReactNode }) { return <Card className="empty-state"><p>{children}</p></Card>; }
 
 export function PublicHome({ items }: { items: NavigationItem[] }) {
-  return <Home items={items}><PublicData filter={false}>{(data) => {
-    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
-    const next = data.matches.find((match) => match.date >= today && (match.status === 'confirmed' || match.status === 'rescheduled' || match.status === 'pending'));
-    const latest = data.matches.filter((match) => match.played).at(-1);
-    return <section className="public-stack"><Calibration data={data} /><div className="team-grid">
+  const [data, setData] = useState<HomeSummary>();
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<HomeSummary>('public/home', 'GET', undefined, controller.signal).then(setData)
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [retry]);
+  const { next, latest } = data ?? {};
+  return <Home items={items}>
+    {failed ? <p role="alert">Não foi possível carregar o resumo. <button className="public-link"
+      onClick={() => { setFailed(false); setRetry(retry + 1); }}>Tentar novamente</button></p>
+      : !data ? <p role="status">Carregando informações…</p> : <section className="public-stack"><Calibration data={data} /><div className="team-grid">
       <Card className="management-card"><h2>Próxima partida</h2>{next ? <><p>{date(next.date)} · {statusLabels[next.status]}</p><Link className="public-link" to={'/escalacao?temporada=' + next.date.slice(0, 4)}>Consultar escalação</Link></> : <p className="muted">Nenhuma escalação divulgada.</p>}</Card>
       <Card className="management-card"><h2>Último resultado</h2>{latest?.played ? <><p>{date(latest.date)} · {formatMatchScore(latest.played)}</p><Link className="public-link" to={'/partidas?temporada=' + latest.date.slice(0, 4) + '#partida-' + latest.id}>Ver histórico</Link></> : <p className="muted">Nenhuma partida finalizada.</p>}</Card>
-    </div></section>;
-  }}</PublicData></Home>;
+    </div></section>}
+  </Home>;
 }
 export function LineupsPage() {
   return <PublicData title="Escalação">{(data) => {
@@ -191,6 +200,7 @@ export function PublicPlayersPage({ showTrophies }: { showTrophies: boolean }) {
         <div className="public-stats">{metrics.map(([metric, label]) => <div key={metric}><span>{label}</span><strong><StatValue stats={player.statistics} metric={metric} /></strong></div>)}</div>
         <p>Forma recente · {player.statistics.recent.length ? player.statistics.recent.map((v) => ({ win: 'V', draw: 'E', loss: 'D' })[v]).join(' · ') : 'Indisponível'}</p>
         <p>Rating atual: {points(player.rating)} {player.provisional && '· Provisório'}</p><Calibration data={data} /><RatingInfo model={data.model} /><StatisticInfo />
+        {player.provisional && data.season === 'all' && !player.history.length && <p className="muted">Antes da estreia, o rating é uma estimativa pela função do cadastro. A escalação usa a função e a data da partida.</p>}
       </Card>
       {trophies.length > 0 && <Card className="management-card"><h2>Conquistas na temporada</h2>
         {achievements.length ? achievements.map((trophy) => <p className="row" key={trophy.id}><Trophy size={18} aria-hidden="true" />{trophy.name}</p>) :

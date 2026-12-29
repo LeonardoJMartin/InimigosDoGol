@@ -71,7 +71,13 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     if (id === undefined || !window.confirm('Reabrir a versão salva e descartar as alterações deste formulário?')) return;
     setPending(true); setError('');
     try {
-      const match = await api<Match>('admin/matches/' + id);
+      const [match, roster, years] = await Promise.all([
+        api<Match>('admin/matches/' + id), api<Player[]>('admin/players'), api<number[]>('admin/seasons'),
+      ]);
+      const missing = match.selected.filter((player) => !roster.some((entry) => entry.id === player));
+      if (missing.length) throw new Error('Cadastro pendente para #' + missing.join(', #') + '. Reabra a partida salva novamente.');
+      setPlayers(roster);
+      setSeasons(years);
       setMatches((current) => current.map((entry) => entry.id === match.id ? match : entry));
       open(match);
     } catch (failure) { setError(message(failure)); }
@@ -138,13 +144,17 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
           const warning = counts.length
             ? 'O placar ao vivo está em ' + score + '. Os lançamentos serão apagados.'
             : latest.status === 'finalized' ? 'O resultado sairá das estatísticas e os ratings serão recalculados.' : '';
-          if (!window.confirm('Cancelar a partida #' + id + '? ' + warning)) return;
+          if (!window.confirm('Cancelar a partida #' + id + '? ' + warning + ' As alterações não salvas serão descartadas.')) return;
           input.cancelCounts = counts;
         }
       }
       delete input.plannedEditVersion;
       delete input.drawHistory;
-      const match = await api<Match>('admin/matches' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', input);
+      const match = id && status === 'cancelled'
+        ? await api<Match>('admin/matches/' + id + '/cancel', 'POST', {
+          revision: form.revision, cancellation: form.cancellation, cancelCounts: input.cancelCounts,
+        })
+        : await api<Match>('admin/matches' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', input);
       open(match, form.drawHistory); setSuccess('Partida salva. ' + statusLabel[match.status] + '.'); window.dispatchEvent(new Event('live-updated')); await refresh();
     } catch (failure) {
       setError(message(failure));

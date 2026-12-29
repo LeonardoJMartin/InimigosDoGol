@@ -175,7 +175,7 @@ describe('Gestão e reprocessamento', () => {
     service.prepareHistory();
     const updated = service.match(saved.id);
     expect(updated).toMatchObject({ published, lastPublished: published, model, effectiveStrength: saved.effectiveStrength });
-    expect(service.calibration().approved).toBe(false);
+    expect(service.drawStatus().approved).toBe(false);
     service.prepareHistory();
     expect(service.match(saved.id)).toEqual(updated);
   });
@@ -271,7 +271,9 @@ describe('Gestão e reprocessamento', () => {
     management.saveMatch({ ...earlier, status: 'cancelled', cancellation: 'Não houve jogo' }, first.id);
     expect(management.match(late.id).ratings[0]?.before).toBe(50);
     expect(management.players()[0]?.appearances).toBe(1);
-    const rescheduled = management.saveMatch({ ...earlier, date: '2028-02-01', status: 'draft' }, first.id);
+    expect(management.match(first.id).result).toEqual(first.result);
+    expect(() => management.saveMatch({ ...earlier, date: '2028-02-01' }, first.id)).toThrow(/limpeza/);
+    const rescheduled = management.saveMatch({ ...earlier, date: '2028-02-01', status: 'draft', resetResult: true }, first.id);
     expect(rescheduled.season).toBe(2028);
     expect(management.matches()).toHaveLength(2);
     expect(management.seasons()).toEqual([2027, 2028]);
@@ -291,9 +293,59 @@ describe('Gestão e reprocessamento', () => {
     expect(management.players().find((p) => p.id === 1)?.appearances).toBe(0);
   });
 
+  it('cancela somente a versão salva e restaura os eventos e equipes sem incorporar uma edição parcial', () => {
+    const first = management.saveMatch({ ...match(), status: 'finalized', result: result() });
+    const edited = { ...match(), selected: [], planned: { format: 4 as const, A: team([]), B: team([]) },
+      status: 'cancelled' as const, result: { ...result(), score: { A: 0, B: 0 } }, cancellation: 'Engano' };
+    const cancelled = management.saveMatch(edited, first.id, first.revision);
+    expect(cancelled).toMatchObject({ status: 'cancelled', result: first.result, planned: first.planned,
+      selected: first.selected, ratings: [], cancellation: 'Engano' });
+    expect(() => management.cancelMatch(first.id, first.revision, '', [])).toThrow(/outra tela/);
+    const restored = management.saveMatch({ ...match(), status: 'finalized', result: cancelled.result }, first.id, cancelled.revision);
+    expect(restored.ratings).toEqual(first.ratings);
+  });
+
+  it('desvincula o placar ao cancelar e preserva os contadores para recuperar um resultado provisório', () => {
+    const live = management.saveMatch({ ...match(), status: 'confirmed' });
+    const goal = { actionId: crypto.randomUUID(), liveRevision: 0, revision: live.revision,
+      side: 'A', player: 1, field: 'goals', delta: 1 } as const;
+    const { counts } = management.changeLiveCount(live.id, goal);
+    const provisional = { ...result(), goals: [], counts, liveSource: { date: live.date, counts } };
+    const draft = management.saveMatch({ ...match(), result: provisional }, live.id, live.revision);
+    const cancelled = management.cancelMatch(live.id, draft.revision, '', counts);
+    expect(cancelled.result?.liveSource).toBeUndefined();
+    expect(cancelled.result?.counts).toEqual(counts);
+    expect(cancelled.liveCounts).toEqual([]);
+    const final = { ...match(), result: cancelled.result, status: 'finalized' as const };
+    expect(management.saveMatch(final, live.id, cancelled.revision).result?.score).toEqual({ A: 1, B: 0 });
+    const stopped = management.cancelMatch(live.id, cancelled.revision + 1, '', []);
+    const again = management.saveMatch({ ...match(), status: 'confirmed', result: stopped.result }, live.id, stopped.revision);
+    management.changeLiveCount(live.id, { ...goal, actionId: crypto.randomUUID(), revision: again.revision, liveRevision: again.liveRevision });
+    expect(() => management.saveMatch(final, live.id, again.revision)).toThrow(/placar ao vivo mudou/);
+  });
+
+  it('deduplica lançamentos inclusive após reabrir o serviço e rejeita uma segunda tela desatualizada', () => {
+    const match1 = management.saveMatch({ ...match(), status: 'confirmed' });
+    const send = (field: 'goals' | 'assists', delta: 1 | -1, liveRevision: number) => {
+      const change = { actionId: crypto.randomUUID(), revision: match1.revision, side: 'A' as const,
+        player: field === 'goals' ? 1 : 2, liveRevision, field, delta };
+      const first = management.changeLiveCount(match1.id, change);
+      const second = new Management(database.db).changeLiveCount(match1.id, change);
+      expect(first).toEqual(second);
+      expect(first.liveRevision).toBe(liveRevision + 1);
+      expect(() => management.changeLiveCount(match1.id, { ...change, actionId: crypto.randomUUID() })).toThrow(/placar foi alterado/);
+      return first.counts;
+    };
+    send('goals', 1, 0);
+    expect(send('goals', 1, 1)[0]?.goals).toBe(2);
+    expect(send('assists', 1, 2)[1]?.assists).toBe(1);
+    expect(send('assists', -1, 3)).toHaveLength(1);
+    expect(send('goals', -1, 4)[0]?.goals).toBe(1);
+  });
+
   it('exige confirmação para limpar os dados provisórios de uma remarcação', () => {
     const confirmed = management.saveMatch({ ...match(), status: 'confirmed' });
-    management.changeLiveCount(confirmed.id, { revision: confirmed.revision, side: 'A', player: 1, field: 'goals', delta: 1 });
+    management.changeLiveCount(confirmed.id, { actionId: crypto.randomUUID(), liveRevision: 0, revision: confirmed.revision, side: 'A', player: 1, field: 'goals', delta: 1 });
     const live = management.match(confirmed.id);
     const finalized = { ...result(), goals: [], counts: live.liveCounts, liveSource: { date: live.date, counts: live.liveCounts! } };
     const saved = management.saveMatch({ ...match(), result: finalized }, confirmed.id);
@@ -308,10 +360,10 @@ describe('Gestão e reprocessamento', () => {
 
   it.each(['draft', 'confirmed'] as const)('protege o placar entre consulta e remarcação para %s', (status) => {
     const saved = management.saveMatch({ ...match(), status: 'confirmed' });
-    const goal = { revision: saved.revision, side: 'A', player: 1, field: 'goals', delta: 1 } as const;
+    const goal = { actionId: crypto.randomUUID(), liveRevision: 0, revision: saved.revision, side: 'A', player: 1, field: 'goals', delta: 1 } as const;
     const first = management.changeLiveCount(saved.id, goal);
     const input = { ...match('2027-03-02'), status, resetResult: true, resetCounts: first.counts };
-    const latest = management.changeLiveCount(saved.id, goal);
+    const latest = management.changeLiveCount(saved.id, { ...goal, actionId: crypto.randomUUID(), liveRevision: first.liveRevision });
     expect(() => management.saveMatch(input, saved.id, saved.revision)).toThrow(/placar ao vivo mudou/);
     expect(management.match(saved.id)).toMatchObject({ date: saved.date, revision: saved.revision, liveCounts: latest.counts });
     const updated = management.saveMatch({ ...input, resetCounts: latest.counts }, saved.id, saved.revision);
@@ -321,7 +373,7 @@ describe('Gestão e reprocessamento', () => {
 
   it('bloqueia remover ou trocar o time do autor de um lançamento mesmo ao salvar a preparação', () => {
     const saved = management.saveMatch({ ...match(), status: 'confirmed' });
-    const change = { revision: saved.revision, side: 'A', player: 1, field: 'ownGoals', delta: 1 } as const;
+    const change = { actionId: crypto.randomUUID(), liveRevision: 0, revision: saved.revision, side: 'A', player: 1, field: 'ownGoals', delta: 1 } as const;
     management.changeLiveCount(saved.id, change);
     const before = management.match(saved.id);
     const removed = { ...composition, A: team([2, 3, 4, 9]) };
@@ -330,15 +382,15 @@ describe('Gestão e reprocessamento', () => {
       expect(() => management.saveMatch(match(saved.date, planned), saved.id, saved.revision)).toThrow(/jogador #1/);
       expect(management.match(saved.id)).toEqual(before);
     }
-    management.changeLiveCount(saved.id, { ...change, delta: -1 });
+    management.changeLiveCount(saved.id, { ...change, actionId: crypto.randomUUID(), liveRevision: before.liveRevision, delta: -1 });
     expect(management.saveMatch(match(saved.date, removed), saved.id, saved.revision).status).toBe('draft');
   });
 
   it('protege assistências novas mesmo quando o placar exibido na remarcação não mudou', () => {
     const saved = management.saveMatch({ ...match(), status: 'confirmed' });
-    const goal = { revision: saved.revision, side: 'A', player: 1, field: 'goals', delta: 1 } as const;
+    const goal = { actionId: crypto.randomUUID(), liveRevision: 0, revision: saved.revision, side: 'A', player: 1, field: 'goals', delta: 1 } as const;
     const first = management.changeLiveCount(saved.id, goal);
-    const latest = management.changeLiveCount(saved.id, { ...goal, field: 'assists', player: 2 });
+    const latest = management.changeLiveCount(saved.id, { ...goal, actionId: crypto.randomUUID(), liveRevision: first.liveRevision, field: 'assists', player: 2 });
     const input = { ...match('2027-03-02'), resetResult: true, resetCounts: first.counts };
     expect(() => management.saveMatch(input, saved.id, saved.revision)).toThrow(/placar ao vivo mudou/);
     expect(management.match(saved.id).liveCounts).toEqual(latest.counts);

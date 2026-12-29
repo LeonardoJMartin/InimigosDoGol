@@ -171,7 +171,7 @@ describe('Sugestão inteligente', () => {
     } finally { db.sqlite.close(); }
   });
 
-  it('preserva as simulações retroativas quando mudam as preferências atuais dos atletas', () => {
+  it('preserva as simulações retroativas quando mudam as preferências atuais dos atletas', async () => {
     const db = openDatabase(':memory:');
     try {
       applyMigrations(db);
@@ -184,15 +184,15 @@ describe('Sugestão inteligente', () => {
         match.result.goals[0]!.author = i;
         management.saveMatch(match);
       }
-      const before = management.calibration();
+      const before = await management.calibration();
       for (const player of roster.slice(0, 2)) {
         management.updatePlayer({ ...registration(player), positions: ['ala'] }, player.id, player.revision);
       }
-      expect(management.calibration().sample).toEqual(before.sample);
+      expect((await management.calibration()).sample).toEqual(before.sample);
     } finally { db.sqlite.close(); }
   });
 
-  it('mantém o goleiro compartilhado no histórico sem reprovar o sorteio por uma configuração impossível', () => {
+  it('mantém o goleiro compartilhado no histórico sem reprovar o sorteio por uma configuração impossível', async () => {
     const db = openDatabase(':memory:');
     try {
       applyMigrations(db);
@@ -206,15 +206,73 @@ describe('Sugestão inteligente', () => {
       match.result.keepers = (['A', 'B'] as const).map((side) => ({ player: 1, side, minutes: 30, full: false }));
       historicalMatch(db, management, match);
       expect(statistics(management.players(), management.matches(), 2027).trophyMetrics.get(1)?.lineGames).toBe(0);
-      const first = management.calibration();
+      const first = await management.calibration();
       expect(first.validMatches).toBe(1);
       expect(first.metrics.balanced.count).toBe(1);
       expect(first.metrics.simulation).toMatchObject({ count: 0, value: null, grade: 'insufficient' });
       expect(first.sample[0]?.simulation).toHaveProperty('skipped');
       management.saveMatch(input(planned, '2027-03-08', 1));
-      const second = management.calibration();
+      const second = await management.calibration();
       expect(second.validMatches).toBe(2);
       expect(second.metrics.simulation).toMatchObject({ count: 1, value: 100, grade: 'pass' });
+    } finally { db.sqlite.close(); }
+  });
+
+  it('mantém a amostra de estreia após cancelar e refinalizar e atualiza estimativas de atletas ativos sem jogos', () => {
+    const db = openDatabase(':memory:');
+    try {
+      applyMigrations(db);
+      const management = new Management(db.db, undefined, () => '2027-12-31');
+      athletes.slice(0, 8).forEach(p => management.savePlayer(registration(p)));
+      const planned: Composition = { format: 4, A: team([1, 2, 3, 4]), B: team([5, 6, 7, 8]) };
+      const games = Array.from({ length: 10 }, (_, i) => input(planned, '2027-01-' + String(i+1).padStart(2, '0'), 3));
+      const saved = games.map(g => management.saveMatch(g));
+      management.savePlayer(registration(athletes[8]!));
+      const debut = input({ ...planned, A: team([1, 2, 3, 9]) }, '2027-01-11', 3);
+      const first = management.saveMatch(debut);
+      const later = management.saveMatch(input(planned, '2027-01-12'));
+      management.updatePlayer({ ...registration(athletes[0]!), active: false }, 1, 0);
+      const stopped = management.cancelMatch(first.id, first.revision, '', []);
+      const restored = management.saveMatch(debut, first.id, stopped.revision);
+      expect(restored.ratings).toEqual(first.ratings);
+      expect(management.match(later.id).ratings).toEqual(later.ratings);
+      const guest = management.savePlayer(registration(athletes[9]!));
+      const estimate = () => management.players().find(p => p.id === guest.id)!.rating;
+      const preview = () => management.preview('2027-02-01', { ...planned, A: team([2, 3, 4, guest.id]) })
+        .players.find(p => p.id === guest.id)!.rating;
+      expect(estimate()).not.toBe(50);
+      management.cancelMatch(later.id, later.revision, '', []);
+      management.cancelMatch(first.id, restored.revision, '', []);
+      management.cancelMatch(saved[0]!.id, saved[0]!.revision, '', []);
+      expect(estimate()).toBe(50);
+      expect(preview()).toBe(estimate());
+      management.saveMatch(games[0]!, saved[0]!.id);
+      expect(estimate()).not.toBe(50);
+      expect(preview()).toBe(estimate());
+      management.updatePlayer(registration(athletes[0]!), 1, 1);
+      expect(preview()).toBe(estimate());
+      expect(management.updatePlayer({ ...registration(guest), positions: ['goleiro'] }, guest.id, 0).rating).toBe(50);
+    } finally { db.sqlite.close(); }
+  });
+
+  it('compartilha o cálculo em andamento e descarta o relatório após corrigir ou cancelar', async () => {
+    const db = openDatabase(':memory:');
+    try {
+      applyMigrations(db);
+      const management = new Management(db.db, undefined, () => '2027-12-31');
+      athletes.forEach(p => management.savePlayer(registration(p)));
+      const planned: Composition = { format: 5, A: team([1,2,3,4,5,6,7]), B: team([8,9,10,11,12,13,14]) };
+      for (let i = 1; i <= 3; i++) management.saveMatch(input(planned, '2027-01-0' + i));
+      const report = management.calibration();
+      expect(management.calibration()).toBe(report);
+      const turn = new Promise<string>(resolve => setImmediate(() => resolve('livre')));
+      expect(await Promise.race([turn, report])).toBe('livre');
+      expect((await report).sample[0]?.margin).toBe(0);
+      expect(management.calibration()).toBe(report);
+      const edited = management.saveMatch(input(planned, '2027-01-01', 2), 1);
+      expect((await management.calibration()).sample[0]?.margin).toBe(2);
+      management.cancelMatch(1, edited.revision, '', []);
+      expect((await management.calibration()).sample).toHaveLength(2);
     } finally { db.sqlite.close(); }
   });
 
@@ -230,18 +288,18 @@ describe('Sugestão inteligente', () => {
     const ids = records.slice(0, 9).map((record) => management.saveMatch(record).id);
     expect(() => management.draw(draw)).toThrow(/dez partidas/);
     const cancelled = management.saveMatch({ ...records[9]!, status: 'cancelled', result: null });
-    expect(management.calibration().validMatches).toBe(9);
+    expect((await management.calibration()).validMatches).toBe(9);
     management.saveMatch(records[9]!, cancelled.id);
-    expect(new Management(db.db, model.version, () => '2027-01-09').calibration().drawAvailable).toBe(false);
-    const report = management.calibration();
+    expect(new Management(db.db, model.version, () => '2027-01-09').drawStatus().drawAvailable).toBe(false);
+    const report = await management.calibration();
     expect(report.sample).toHaveLength(10);
     expect(report.sample[0]).toMatchObject({ difference: 0, predictedA: 50, actualA: 100 });
     expect(report.metrics.simulation).toMatchObject({ grade: 'pass', count: 10, value: 100 });
     expect(report.metrics.stability.count).toBe(40);
     expect(report.keeperScenarios.find((scenario) => scenario.weight === 25)?.error).toBeCloseTo(report.modelError!);
-    expect(unapproved.calibration().metrics).toEqual(report.metrics);
-    expect(unapproved.calibration().drawAvailable).toBe(false);
-    expect(new Management(db.db, '1.0.0', () => '2027-05-01').calibration().drawAvailable).toBe(false);
+    expect((await unapproved.calibration()).metrics).toEqual(report.metrics);
+    expect((await unapproved.calibration()).drawAvailable).toBe(false);
+    expect(new Management(db.db, '1.0.0', () => '2027-05-01').drawStatus().drawAvailable).toBe(false);
     expect(() => unapproved.draw(draw)).toThrow(/aprovação/);
     expect(management.draw(draw).strength).toEqual(management.preview(draw.date, management.draw(draw).composition).strength);
     expect(() => management.draw({ ...draw, date: '2027-01-05' })).toThrow(/anteriores/);
@@ -262,8 +320,8 @@ describe('Sugestão inteligente', () => {
     management.saveMatch({ ...input(composition, '2027-01-21'), status: 'cancelled' }, additional.id);
     management.saveMatch({ ...input(newComposition, '2027-01-20'), status: 'cancelled' }, saved.id);
     management.saveMatch({ ...records[0]!, status: 'cancelled' }, ids[0]);
-    expect(management.calibration().drawAvailable).toBe(false);
-    expect(management.calibration().metrics.stability.count).toBe(32);
+    expect((await management.calibration()).drawAvailable).toBe(false);
+    expect((await management.calibration()).metrics.stability.count).toBe(32);
     expect(() => management.draw(draw)).toThrow(/dez partidas/);
     const config = { origin: 'http://127.0.0.1:5174', secret: 'synthetic-test-secret-longer-than-32-chars', trustedOrigins: [] };
     await provisionAdmin(db, config, 'draw@example.test', 'local-test-password', 'Administrador');

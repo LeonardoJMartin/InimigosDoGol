@@ -68,6 +68,7 @@ export const matches = sqliteTable('matches', {
   planned: text('planned', { mode: 'json' }).$type<Composition>().notNull(),
   result: text('result', { mode: 'json' }).$type<Result>(),
   liveCounts: text('live_counts', { mode: 'json' }).$type<PlayerCount[]>().notNull().default([]),
+  liveRevision: integer('live_revision').notNull().default(0),
   cancellation: text('cancellation').notNull(),
   published: text('published', { mode: 'json' }).$type<PublishedLineup>(),
   lastPublished: text('last_published', { mode: 'json' }).$type<PublishedLineup>(),
@@ -84,3 +85,16 @@ export const ratingHistory = sqliteTable('rating_history', {
   playerId: integer('player_id').notNull().references(() => players.id),
   snapshot: text('snapshot', { mode: 'json' }).$type<RatingSnapshot>().notNull(),
 }, (table) => [primaryKey({ columns: [table.matchId, table.playerId] })]);
+
+// O recálculo pode apagar o histórico derivado, mas não a amostra da estreia.
+export const openingCohorts = sqliteTable('opening_cohorts', {
+  matchId: integer('match_id').notNull().references(() => matches.id, { onDelete: 'cascade' }),
+  playerId: integer('player_id').notNull().references(() => players.id),
+  activeIds: text('active_ids', { mode: 'json' }).$type<number[]>().notNull(),
+}, (table) => [primaryKey({ columns: [table.matchId, table.playerId] })]);
+
+export const liveActions = sqliteTable('live_actions', {
+  matchId: integer('match_id').notNull().references(() => matches.id, { onDelete: 'cascade' }),
+  actionId: text('action_id').notNull(),
+  payload: text('payload').notNull(),
+}, (table) => [primaryKey({ columns: [table.matchId, table.actionId] })]);

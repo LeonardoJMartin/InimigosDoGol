@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { Navigate } from 'react-router-dom';
-import type { Composition, CountField, LiveMatch, PlayerCount, Side, TeamNames } from '@idg/shared';
+import type { Composition, CountField, LiveChange, LiveMatch, PlayerCount, Side, TeamNames } from '@idg/shared';
 import { Card } from './ui/card';
 import { Button } from './ui/button';
 import { api, message, poll } from '../management/api';
@@ -67,6 +67,8 @@ export function useLiveMatches(admin = false) {
   const [pending, setPending] = useState(false);
   const sequence = useRef(0);
   const changing = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const [warning, setWarning] = useState('');
   const path = admin ? 'admin/live' : 'public/live';
   const [updated, setUpdated] = useState<Date>();
   useEffect(() => poll(3000, async (signal) => {
@@ -75,7 +77,7 @@ export function useLiveMatches(admin = false) {
     try {
       const data = await api<LiveMatch[]>(path, 'GET', undefined, signal);
       if (!signal.aborted && request === sequence.current) {
-        setMatches(data); setError(''); setLoaded(true); setUpdated(new Date());
+        setMatches(data); setChecking(false); setError(''); setLoaded(true); setUpdated(new Date());
       }
     } catch (failure) {
       if (request === sequence.current && signal.reason?.name !== 'AbortError') {
@@ -83,17 +85,28 @@ export function useLiveMatches(admin = false) {
       }
     }
   }, 'live-updated'), [path]);
-  async function adjust({ id, revision }: LiveMatch, side: Side, player: number, field: CountField, delta: 1 | -1) {
-    if (!admin || changing.current) return;
-    changing.current = true; ++sequence.current; setPending(true); setError('');
+  async function adjust({ id, revision, liveRevision }: LiveMatch, side: Side, player: number, field: CountField, delta: 1 | -1) {
+    if (!admin || checking || changing.current) return;
+    changing.current = true; ++sequence.current; setPending(true); setError(''); setWarning('');
     try {
-      const match = await api<LiveMatch>('admin/live/' + id, 'POST', { revision, side, player, field, delta });
+      const change: LiveChange = { actionId: crypto.randomUUID(), revision, liveRevision, side, player, field, delta };
+      const send = () => api<LiveMatch>('admin/live/' + id, 'POST', change, AbortSignal.timeout(10000));
+      const match = await send().catch((failure: unknown) => {
+        // Uma resposta perdida pode corresponder a uma ação já gravada.
+        if (failure instanceof TypeError || (failure instanceof DOMException && failure.name === 'TimeoutError')) return send();
+        throw failure;
+      });
       setUpdated(new Date());
       setMatches((current) => current.map((entry) => entry.id === id ? match : entry));
-    } catch (failure) { setError(message(failure)); }
+    } catch (failure) {
+      setWarning('Não foi possível confirmar o lançamento. Confira os totais atualizados antes de repetir. ' + message(failure));
+      setChecking(true);
+      changing.current = false;
+      window.dispatchEvent(new Event('live-updated'));
+    }
     finally { changing.current = false; setPending(false); }
   }
-  return { matches, error, pending, adjust, loaded, updated };
+  return { matches, error, warning, pending: pending || checking, adjust, loaded, updated };
 }
 export function LivePage({ live, admin = false }: { live: ReturnType<typeof useLiveMatches>; admin?: boolean }) {
   if (live.loaded && !live.matches.length) return <Navigate to="/" replace />;
@@ -101,6 +114,7 @@ export function LivePage({ live, admin = false }: { live: ReturnType<typeof useL
   return <><h1 className="page-title">Placar ao vivo</h1><p className="page-description">{admin ? 'Registre os gols antes das assistências. Para corrigir, diminua primeiro as assistências quando necessário.' : 'Acompanhe os gols e as assistências registrados pela gestão.'}</p>
     {live.updated && <p className="muted">Última atualização às {live.updated.toLocaleTimeString('pt-BR')}</p>}
     {live.error && <p role="alert" className="form-error">{live.error}</p>}
+    {live.warning && <p role="alert" className="form-error">{live.warning}</p>}
     <div className="public-stack">{live.matches.map((match) => <Card className="management-card" key={match.id}>
       <h2>{match.date.split('-').reverse().join('/')}</h2>
       <div className="public-score"><span>{defaultTeamNames.A}</span><strong>{countScore(match.counts, 'A')} × {countScore(match.counts, 'B')}</strong><span>{defaultTeamNames.B}</span></div>

@@ -69,6 +69,13 @@ export function KeeperPanel({ data, playerId }: { data: PublicSeason; playerId?:
         {isRanking && <div className="ranking-name"><RankingPlace place={keeperValue(p.goalkeeper, metric) === null ? null : ranked.findIndex((other) => keeperValue(other.goalkeeper, metric) === keeperValue(p.goalkeeper, metric)) + 1} />
           <Link className="public-link" to={'/jogadores?atleta=' + p.id + '&temporada=' + data.season}>{p.name}</Link></div>}
         <KeeperValues keeper={p.goalkeeper} firstMetric={isRanking ? metric : undefined} />
+        {!isRanking && <div className="public-stats">
+          <div><span>Partidas completas sem sofrer gols</span><strong>{p.goalkeeper.cleanSheets}</strong></div>
+          {p.goalkeeper.partialGames > 0 && p.goalkeeper.average60 !== null && <div>
+            <span>Gols sofridos por 60 minutos ({p.goalkeeper.measuredMinutes} min avaliados)</span>
+            <strong>{number(p.goalkeeper.average60)}</strong>
+          </div>}
+        </div>}
         <details className="info-panel" open={!isRanking}><summary>Histórico e evolução no gol</summary>{p.goalkeeper.history.map((entry) => <p key={entry.matchId + entry.side}>{entry.date.split('-').reverse().join('/')} · {teamNamesFor(data.matches.find((match) => match.id === entry.matchId)?.played)[entry.side]} · {entry.full ? 'Integral' : 'Parcial'} · {entry.conceded === null ? 'Sem atribuição individual' : entry.conceded + ' gols sofridos'}</p>)}</details>
       </div>)}
     </div>

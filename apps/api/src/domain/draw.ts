@@ -105,7 +105,16 @@ export function searchDraw(input: DrawRequest, players: Map<number, Player>, rec
     ? combinationKey(previous, ids) : undefined;
   if (previousKey !== undefined) used.add(previousKey);
   const { pairs, reserves } = drawHistory(recent);
-  const relevant = pairs.filter(([a, b]) => ids.includes(a) && ids.includes(b));
+  // Use a mesma máscara da divisão para testar as duplas sem percorrer o
+  // elenco a cada comparação. Uma dupla repetida em vários jogos pesa mais.
+  const frequency = new Map<number, number>();
+  for (const [a, b] of pairs) {
+    const x = ids.indexOf(a), y = ids.indexOf(b);
+    if (x < 0 || y < 0) continue;
+    const pair = (1 << x) | (1 << y);
+    frequency.set(pair, (frequency.get(pair) ?? 0) + 1);
+  }
+  const relevant = [...frequency];
   const candidates: { composition: Composition; difference: number; key: number; repeats: number }[] = [];
   let minimum = Infinity;
   // Fourteen participants require at most 16,384 partitions, with balanced sizes pruning most.
@@ -114,7 +123,11 @@ export function searchDraw(input: DrawRequest, players: Map<number, Player>, rec
     if (Math.abs(2 * A.length - ids.length) > 1) continue;
     if (!locks.every((lock) => A.includes(lock.player) === (lock.side === 'A'))) continue;
     const B = ids.filter((id) => !A.includes(id));
-    const repeats = relevant.filter(([x, y]) => A.includes(x) === A.includes(y)).length;
+    let repeats = 0;
+    for (const [pair, weight] of relevant) {
+      const included = mask & pair;
+      if (included === 0 || included === pair) repeats += weight;
+    }
     const optionsB = options(B, composition.B);
     for (const a of options(A, composition.A)) for (const b of optionsB) {
       const candidate: Composition = { format, A: a, B: b };

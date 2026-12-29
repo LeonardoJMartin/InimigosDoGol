@@ -81,8 +81,9 @@ export async function exerciseConflicts(page: Page, admin: string, source: Match
   expect(created.status()).toBe(201);
   const match = await created.json() as Match;
   const endpoint = api + '/matches/' + match.id;
+  let liveRevision = 0;
   const goal = () => page.request.post(api + '/live/' + match.id, { headers, data: {
-    revision: match.revision, side: 'A', player: player.id, field: 'goals', delta: 1,
+    actionId: randomUUID(), liveRevision: liveRevision++, revision: match.revision, side: 'A', player: player.id, field: 'goals', delta: 1,
   } });
   expect((await goal()).status()).toBe(200);
   await page.goto(admin + '/partidas');
@@ -128,6 +129,32 @@ export async function exerciseConflicts(page: Page, admin: string, source: Match
   await expect(page.getByText('Partida salva. Em preparação.', { exact: true })).toBeVisible();
   await expect(date).toBeEnabled();
   expect(await (await page.request.get(endpoint)).json()).toMatchObject({ date: '2029-10-02', liveCounts: [] });
+
+  const guest = await (await page.request.post(api + '/players', { headers, data: {
+    name: 'Convidado ' + match.id, nickname: '', positions: [], photo: '', active: true, hired: false,
+  } })).json() as Player;
+  const draft = await (await page.request.get(endpoint)).json() as Match;
+  const { date: savedDate, planned, selected: rosterIds, revision: currentRevision } = draft;
+  const remote = await page.request.put(endpoint, { headers, data: {
+    date: savedDate, status: 'draft', selected: [...rosterIds, guest.id], result: null, cancellation: '',
+    planned: { ...planned, B: { ...planned.B, players: [...planned.B.players, guest.id] } }, revision: currentRevision,
+  } });
+  expect(remote.status()).toBe(200);
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Reabrir partida salva' }).click();
+  const guestCard = page.locator('.planned-board [data-player="' + guest.id + '"]');
+  await expect(guestCard).toContainText(guest.name);
+  await expect(guestCard).toContainText('Reserva');
+  await page.getByText('Escolher reservas e titulares', { exact: true }).click();
+  const reserve = page.getByRole('combobox', { name: 'Reserva 1 · Time sem colete (planejado)', exact: true });
+  const starter = planned.B.players.find(id => id !== planned.B.keeper)!;
+  await reserve.selectOption(String(starter));
+  await expect(guestCard).not.toContainText('Reserva');
+  await save.click();
+  await expect(page.getByText('Partida salva. Em preparação.', { exact: true })).toBeVisible();
+  const swapped = await (await page.request.get(endpoint)).json() as Match;
+  expect(swapped.planned.B.players.at(-1)).toBe(starter);
+  expect(swapped.planned.B.keeper).toBe(planned.B.keeper);
 
   await page.goto(admin + '/jogadores');
   await page.getByLabel('Buscar jogador').fill('#' + player.id);

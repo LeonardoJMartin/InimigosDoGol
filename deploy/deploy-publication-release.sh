@@ -1,5 +1,19 @@
 #!/usr/bin/env bash
 
+verify_manifest() (
+    cd "$1" || exit 1
+    local -a lines
+    mapfile -t lines < release-manifest.txt || exit 1
+    [[ ${#lines[@]} == 5 && ${lines[0]} == "commit $2" && ${lines[1]} =~ ^run\ [1-9][0-9]*\ [1-9][0-9]*$ ]] || exit 1
+    local index=2 name hash
+    for name in api-linux-x64.zip web-public.zip web-admin.zip; do
+        hash=$(sha256sum --binary "$name") || exit 1
+        [[ ${lines[index]} == "${hash:0:64}  $name" ]] || exit 1
+        index=$((index + 1))
+    done
+    echo "Manifesto conferido: ${lines[1]}"
+)
+
 verify_active_release() {
     local base=$1 release=$2 admin_code
     [[ "$(readlink -f "$base/current")" == "$release" ]] &&
@@ -43,7 +57,7 @@ publish_release() (
     shared_before=$(systemctl show myfinances-cd-web.service myfinances-cd-tunnel.service -p Id -p MainPID -p ActiveState)
     shared_http_before=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/)
     cd "$stage"
-    sha256sum -c checksums.txt
+    verify_manifest "$stage" "$sha" || { echo 'Manifesto ou pacotes divergentes do CI.' >&2; exit 1; }
     bash -n activate-release.sh
     work=
     qa=
@@ -58,7 +72,7 @@ publish_release() (
     candidate="$release"
     if [[ -e "$release" || -L "$release" ]]; then
         [[ -d "$release" && ! -L "$release" && -f "$release/.publication-checksums" ]]
-        cmp -s checksums.txt "$release/.publication-checksums" || {
+        cmp -s release-manifest.txt "$release/.publication-checksums" || {
             echo 'O diretorio da versao pertence a outro conjunto de artefatos.' >&2
             exit 1
         }
@@ -80,7 +94,7 @@ publish_release() (
     runuser -u "$account" -- "$node" "$candidate/api/dist/db/backup-cli.js" verify "$qa/copy.sqlite"
     echo 'Migracoes verificadas em copia isolada.'
     if [[ "$candidate" != "$release" ]]; then
-        install -m 0644 checksums.txt "$candidate/.publication-checksums"
+        install -m 0644 release-manifest.txt "$candidate/.publication-checksums"
         mv -T -- "$candidate" "$release"
     fi
     bash "$stage/activate-release.sh" "$sha"

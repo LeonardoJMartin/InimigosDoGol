@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Publicar', 'Preparar', 'Diagnosticar', 'Firewall', 'HTTPS')]
+    [ValidateSet('Publicar', 'Preparar', 'Diagnosticar', 'Firewall', 'HTTPS', 'Verificar')]
     [string]$Acao,
     [string]$Destino = $env:IDG_SSH_TARGET,
     [string]$Versao,
@@ -8,8 +8,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (!$Destino) { $Destino = Read-Host 'Destino SSH (usuario@servidor)' }
-if ($Destino -notmatch '^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]*$') {
+if ($Acao -ne 'Verificar' -and !$Destino) { $Destino = Read-Host 'Destino SSH (usuario@servidor)' }
+if ($Acao -ne 'Verificar' -and $Destino -notmatch '^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]*$') {
     throw 'Informe um usuario e Host SSH validos ou um alias de ~/.ssh/config.'
 }
 
@@ -27,7 +27,7 @@ if ($Acao -eq 'HTTPS') {
     return
 }
 
-if ($Acao -in @('Publicar', 'Preparar')) {
+if ($Acao -in @('Publicar', 'Preparar', 'Verificar')) {
     if (!$Versao) { $Versao = Read-Host 'SHA completo da versao' }
     if ($Versao -notmatch '^[a-f0-9]{40}$') { throw 'Informe o SHA completo de 40 caracteres.' }
     $Versao = $Versao.ToLowerInvariant()
@@ -37,18 +37,33 @@ $pack = @()
 $hashFile = $null
 try {
     switch ($Acao) {
-        'Publicar' {
-            if (!$Artefatos) { $Artefatos = Read-Host 'Pasta com os tres ZIPs do GitHub Actions' }
+        { $_ -in @('Publicar', 'Verificar') } {
+            if (!$Artefatos) { $Artefatos = Read-Host 'Pasta com os quatro ZIPs da mesma execucao do GitHub Actions' }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath (Join-Path $Artefatos 'release-manifest.zip')).Path)
+            try {
+                $entry = $zip.GetEntry('release-manifest.txt')
+                if (!$entry -or $zip.Entries.Count -ne 1 -or $entry.Length -gt 1024) { throw 'Manifesto do CI invalido.' }
+                $reader = [IO.StreamReader]::new($entry.Open())
+                try { $manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            } finally { $zip.Dispose() }
+            $lines = $manifest.Split([char]10)
+            if ($lines.Count -ne 6 -or $lines[0] -cne "commit $Versao" -or $lines[1] -cnotmatch '^run [1-9][0-9]* [1-9][0-9]*$' -or $lines[5]) {
+                throw 'O manifesto nao corresponde ao SHA solicitado ou esta incompleto.'
+            }
             $hashes = foreach ($name in @('api-linux-x64.zip', 'web-public.zip', 'web-admin.zip')) {
                 $file = (Resolve-Path -LiteralPath (Join-Path $Artefatos $name)).Path
                 $pack += $file
                 $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
                 "$hash  $name"
             }
+            if (($hashes -join "`n") -cne ($lines[2..4] -join "`n")) { throw 'Pacotes divergentes do manifesto do CI. Confira a execucao dos tres ZIPs.' }
+            Write-Host "Manifesto conferido para $Versao ($($lines[1]))."
+            if ($Acao -eq 'Verificar') { return }
             $hashDirectory = Join-Path ([IO.Path]::GetTempPath()) ('idg-publicacao-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $hashDirectory | Out-Null
-            $hashFile = Join-Path $hashDirectory 'checksums.txt'
-            [IO.File]::WriteAllText($hashFile, ($hashes -join "`n") + "`n")
+            $hashFile = Join-Path $hashDirectory 'release-manifest.txt'
+            [IO.File]::WriteAllText($hashFile, $manifest)
             $pack += $hashFile
             $script = 'deploy-publication-release.sh'
             $companions = @('activate-release.sh')

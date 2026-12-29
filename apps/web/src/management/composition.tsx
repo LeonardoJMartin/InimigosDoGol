@@ -65,6 +65,11 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
   }, [composition]);
 
   function update(side: Side, team: Team) { onChange({ ...composition, [side]: team }); }
+  function swapReserve(side: Side, starter: number, reserve: number) {
+    const team = composition[side];
+    const order = team.players.map((id) => id === starter ? reserve : id === reserve ? starter : id);
+    update(side, { ...team, players: order });
+  }
   const hired = new Set(players.filter((player) => player.hired).map((player) => player.id));
   const conflicts = (id: number, side: Side) => hired.has(id) &&
     composition[side].players.some((other) => other !== id && hired.has(other));
@@ -118,6 +123,28 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
       </label>;
     })}</div>
     </>}
+    {sides.some((side) => composition[side].players.length > composition.format) &&
+      <details className="info-panel"><summary>Escolher reservas e titulares</summary>
+        <p className="muted">Escolha quem começa no banco. A troca mantém as posições e o peso de cada jogador na força do time.</p>
+        {sides.map((side) => {
+          const team = composition[side];
+          const line = team.players.filter((id) => id !== team.keeper);
+          const slots = composition.format - Number(team.keeper !== null);
+          const starters = line.slice(0, slots);
+          const reserves = line.slice(slots);
+          const name = (id: number) => playerName(players.find((p) => p.id === id), id);
+          return reserves.length > 0 && <fieldset key={side} className="team-settings">
+            <legend>{teamNames[side]}</legend>
+            {reserves.map((reserve, index) => <label key={reserve}>Reserva {index + 1} · {teamNames[side]}
+              <select aria-label={'Reserva ' + (index + 1) + ' · ' + teamNames[side] + ' (' + prefix + ')'}
+                value={reserve} onChange={(event) => swapReserve(side, Number(event.target.value), reserve)}>
+                <option value={reserve}>{name(reserve)}</option>
+                {starters.map((id) => <option key={id} value={id}>{name(id)}</option>)}
+              </select>
+            </label>)}
+          </fieldset>;
+        })}
+      </details>}
     <details className="info-panel"><summary>Indicar posições no time</summary>
       {sides.map((side) => <fieldset key={side} className="team-settings"><legend>Posições - {teamNames[side]}</legend>
         {composition[side].players.filter((id) => id !== composition[side].keeper).map((id) =>

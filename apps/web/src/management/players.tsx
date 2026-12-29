@@ -106,6 +106,7 @@ export function PlayersPage() {
         <div className="record-list">{visible.map((player) => <article className="record" key={player.id}>
           <div className="row">{player.photo && <img className="avatar" src={player.photo} alt="" />}<strong>{playerName(player)}</strong></div>
           <p>{player.active ? 'Ativo' : 'Inativo'} · Rating {player.rating.toFixed(1)} {player.provisional ? '(provisório)' : ''} · {player.appearances} partidas</p>
+          {player.active && !player.appearances && <p className="muted">Estimativa antes da estreia. Pode mudar conforme a função e a data da partida.</p>}
           <p>{player.positions.join(', ')} {player.hired && '· Goleiro de aluguel'}</p>
           <div className="row"><Button disabled={pending} variant="outline" onClick={() => edit(player)}>Editar</Button></div>
           <details><summary>Histórico</summary>{matches.filter((m) => m.status === 'finalized' && m.ratings.some((r) => r.player === player.id)).map((m) => {

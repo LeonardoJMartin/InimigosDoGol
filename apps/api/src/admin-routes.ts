@@ -7,6 +7,7 @@ import { seasonData, seasonQuery } from './public-routes.js';
 
 const routeId = z.object({ id: z.coerce.number().int().positive() });
 const matchUpdate = matchSchema.extend({ revision: matchRevision });
+const cancellation = matchSchema.pick({ cancellation: true, cancelCounts: true }).extend({ revision: matchRevision });
 const playerUpdate = playerSchema.extend({ revision: z.number().int().nonnegative() });
 
 export function registerAdminRoutes(app: FastifyInstance, management: Management) {
@@ -29,6 +30,10 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   app.post('/api/admin/live/:id', (request) => management.changeLiveCount(routeId.parse(request.params).id, countChangeSchema.parse(request.body)));
   app.get('/api/admin/matches', () => management.matches());
   app.get('/api/admin/matches/:id', (request) => management.match(routeId.parse(request.params).id));
+  app.post('/api/admin/matches/:id/cancel', (request) => {
+    const input = cancellation.parse(request.body);
+    return management.cancelMatch(routeId.parse(request.params).id, input.revision, input.cancellation, input.cancelCounts ?? []);
+  });
   app.post('/api/admin/matches', (request, reply) => reply.code(201).send(management.saveMatch(matchSchema.extend({ requestKey: z.uuid() }).parse(request.body))));
   app.put('/api/admin/matches/:id', (request) => {
     const { revision, ...input } = matchUpdate.parse(request.body);

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, rmdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +8,30 @@ import { applyMigrations } from '../src/db/migrations.js';
 import { settings } from '../src/db/schema.js';
 
 describe('Fundação do SQLite', () => {
+  it('migra as referências de estreia e desvincula apenas resultados cancelados na versão 0009', () => {
+    const { sqlite } = openDatabase(':memory:');
+    try {
+      const folder = new URL('../drizzle/', import.meta.url);
+      const journal = JSON.parse(readFileSync(new URL('meta/_journal.json', folder), 'utf8'));
+      for (const { tag } of journal.entries.slice(0, 9)) sqlite.exec(readFileSync(new URL(tag + '.sql', folder), 'utf8'));
+      sqlite.exec(`
+        INSERT INTO seasons VALUES (2027);
+        INSERT INTO players(name,nickname,photo,positions,hired,active) VALUES ('Teste','','','[]',0,1);
+        INSERT INTO matches(date,season,status,selected,planned,result,cancellation) VALUES
+        ('2027-01-01',2027,'finalized','[1]','{}','{}',''),
+        ('2027-01-02',2027,'cancelled','[1]','{}','{"liveSource":{},"score":{"A":1,"B":0}}',''),
+        ('2027-01-03',2027,'draft','[1]','{}','{"liveSource":{}}','');
+        INSERT INTO rating_history VALUES (1,1,'{"openingActiveIds":[1,3]}');
+      `);
+      sqlite.exec(readFileSync(new URL('0009_live_actions_and_openings.sql', folder), 'utf8'));
+      expect(sqlite.prepare('SELECT * FROM opening_cohorts').all()).toEqual([{ match_id: 1, player_id: 1, active_ids: '[1,3]' }]);
+      expect(sqlite.prepare('SELECT result, revision, live_revision FROM matches WHERE id=2').get())
+        .toEqual({ result: '{"score":{"A":1,"B":0}}', revision: 1, live_revision: 0 });
+      expect(sqlite.prepare('SELECT result FROM matches WHERE id=3').get()).toEqual({ result: '{"liveSource":{}}' });
+      expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+    } finally { sqlite.close(); }
+  });
+
   it('cria e reabre o banco persistente com integridade e migração idempotente', () => {
     const directory = mkdtempSync(join(tmpdir(), 'idg-db-'));
     const filename = join(directory, 'nested', 'test.sqlite');

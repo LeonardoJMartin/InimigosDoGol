@@ -109,7 +109,7 @@ export function PlannedPitch({ composition, selected, players, teamNames, confli
     const ordered = team?.keeper == null ? ids : [team.keeper, ...ids.filter((id) => id !== team.keeper)];
     return ordered.map((id, index) => {
       const player = roster.get(id);
-      if (!player) return null;
+      if (!player) return <p key={id} role="alert">Cadastro #{id} indisponível. Reabra a partida salva.</p>;
       const label = id === team?.keeper ? 'Goleiro' : team && index >= composition.format ? 'Reserva'
         : player.hired ? 'Goleiro de aluguel' : team?.positions?.[id] || player.positions.join(' / ') || 'Linha';
       return <PlayerTile key={id} player={player} zone={zone} zoneName={zones[zone]} label={label} choose={setChosen} />;

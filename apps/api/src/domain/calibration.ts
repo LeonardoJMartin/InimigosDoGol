@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import type { CalibrationEntry, CalibrationMetric, CalibrationStatus, Match, Player, Result } from '@idg/shared';
 import { searchDraw } from './draw.js';
 import { expectedResult, model, sides, strength } from './rating.js';
@@ -84,11 +85,14 @@ function simulate(match: FinalMatch, roster: Map<number, Player>, recent: Result
   }
 }
 
-export function calibrationReport(matches: FinalMatch[], players: Player[]) {
+export async function calibrationReport(matches: FinalMatch[], players: Player[]) {
   const roster = new Map(players.map((player) => [player.id, player]));
   const recent: Result[] = [];
   const changes: number[] = [];
-  const sample = matches.map((match): CalibrationEntry => {
+  const sample: CalibrationEntry[] = [];
+  for (const match of matches) {
+    // Deixe o servidor atender o placar entre simulações da mesma amostra.
+    await setImmediate();
     const { score, composition } = match.result;
     const margin = score.A - score.B;
     const teams = match.effectiveStrength!;
@@ -99,10 +103,10 @@ export function calibrationReport(matches: FinalMatch[], players: Player[]) {
     for (const row of match.ratings) {
       if (row.appearances > model.provisionalGames) changes.push(Math.abs(row.after - row.before));
     }
-    return { id: match.id, date: match.date, format: composition.format, difference, score, margin, simulation,
+    sample.push({ id: match.id, date: match.date, format: composition.format, difference, score, margin, simulation,
       favoritism: favoritism(difference), predictedA: expectedResult(difference, (match.model ?? model).expectationScale),
-      actualA: margin > 0 ? 100 : margin < 0 ? 0 : 50 };
-  });
+      actualA: margin > 0 ? 100 : margin < 0 ? 0 : 50 });
+  }
   const keeperScenarios = [15, 20, 25, 30, 35].map((weight) => ({
     weight, error: mean(matches.map((match, index) => {
       const { A, B } = match.effectiveStrength!;

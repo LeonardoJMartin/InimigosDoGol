@@ -42,13 +42,21 @@ Antes de remover ou trocar de time alguém com lançamentos ao vivo, corrija os 
 
 Resultados antigos registrados gol a gol têm um editor de eventos que preserva a assistência e o goleiro associado a cada gol. Nos resultados em preparação desse formato, **Conferir placar ao vivo** exibe os lançamentos recentes para comparação com os eventos. A finalização é permitida a partir da data da partida no horário de Brasília. Para remarcar um jogo com placar ou resultado em preparação, confirme a limpeza dos dados provisórios. Uma correção válida atualiza a evolução cronológica.
 
-O motor vigente é o **1.2.1**. O sorteio inteligente depende de pelo menos dez partidas válidas anteriores à rodada e da aprovação da calibração da versão em uso. Na gestão, consulte o andamento em **Configurações**. A aprovação de uma versão anterior não libera esta versão.
+**Cancelar partida** preserva a última escalação e o último resultado salvos. O sistema registra o motivo, descarta as edições pendentes, encerra o contador e retira o jogo das estatísticas. Para recuperar o resultado, reabra a partida e confira os dados antes de finalizar novamente. Remarcar uma partida cancelada com resultado salvo exige confirmar a limpeza.
+
+No placar, cada ação recebe um identificador único. Uma nova tentativa automática após perda de conexão reutiliza esse identificador. Se aparecer um aviso de falha ou de alteração simultânea, confira os totais atualizados antes de lançar novamente. Depois de atualizar a versão do sistema, recarregue as abas da gestão para usar os novos campos do placar.
+
+Em **Escolher reservas e titulares**, selecione quem começa no banco em cada equipe. Essa escolha está disponível na escalação planejada e na efetiva. O goleiro fixo permanece titular. A ordem efetiva alimenta o histórico de rodízio.
+
+O motor vigente é o **1.2.1**. O sorteio inteligente depende de pelo menos dez partidas válidas anteriores à rodada e da aprovação da calibração da versão em uso. Na gestão, consulte o andamento em **Configurações → Analisar partidas**. O sistema reutiliza a análise até que o histórico mude. A aprovação de uma versão anterior não libera esta versão.
 
 **Gerar escalação** inicia uma sequência. **Nova combinação** exclui as divisões já vistas na edição da rodada, inclusive com os lados invertidos ou os reservas em outra ordem. Alterar a data, a lista ou o formato muda o conjunto de opções. Salvar a preparação mantém a sequência, os bloqueios e o modo de distribuição na tela. Esses controles são locais à edição e não são persistidos no banco. Respostas descartadas após uma edição não entram na contagem.
 
 O sorteio respeita bloqueios, goleiros e rodízio. Entre as alternativas até 0,25 ponto acima da menor diferença restante, prefere a melhor distribuição de posições, depois menos repetições de duplas, depois a menor diferença. Os últimos cinco jogos finalizados anteriores à rodada servem de referência para as duplas e o banco. Quem começou menos vezes na reserva tem prioridade para começar no banco, com sorteio no empate. Todos os jogadores de linha continuam com o mesmo peso.
 
 ### Rating 1.2.1
+
+Antes da estreia, a estimativa de um jogador ativo acompanha a média da função do cadastro. A prévia considera a função e a data da escalação. Na estreia, o sistema guarda os IDs dos atletas ativos usados como referência para conseguir reproduzir o cálculo mesmo após cancelamento e nova finalização.
 
 O **goleiro fixo do grupo** e o **goleiro de aluguel** jogam a partida inteira em um único time. Basta escolher a modalidade e o goleiro na escalação efetiva. O sistema atribui os gols sofridos automaticamente. No revezamento, todos recebem a avaliação de linha e os gols sofridos contam somente para a equipe. É possível escalar até dois goleiros de aluguel, um por equipe. O cadastro de aluguel determina a modalidade quando o atleta é incluído em um time. Também é possível indicar a modalidade de aluguel na própria partida. O revezamento é exclusivo dos jogadores do grupo.
 

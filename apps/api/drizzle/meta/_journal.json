@@ -64,6 +64,13 @@
       "when": 1798557728652,
       "tag": "0008_player_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798562496809,
+      "tag": "0009_live_actions_and_openings",
+      "breakpoints": true
     }
   ]
 }

@@ -131,8 +131,19 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await visitor.getByRole('navigation').getByRole('link', { name: 'Placar ao vivo' }).click();
   const liveGoal = 'Aumentar gols de ' + players[0]!.name + ' (Time colete)';
   const liveAssist = 'Aumentar assistências de ' + players[1]!.name + ' (Time colete)';
+  const deliveries: string[] = [];
+  await page.route('**/api/admin/live/*', async route => {
+    deliveries.push(route.request().postDataJSON().actionId);
+    if (deliveries.length === 1) {
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort('failed');
+    } else await route.continue();
+  }, { times: 2 });
   await page.getByRole('button', { name: liveGoal, exact: true }).click();
   await page.getByRole('button', { name: liveAssist, exact: true }).click();
+  expect(deliveries).toHaveLength(2);
+  expect(deliveries[0]).toBeTruthy();
+  expect(deliveries[0]).toBe(deliveries[1]);
   await expect(visitor.getByLabel('Gols de ' + players[0]!.name, { exact: true })).toHaveText('1');
   await expect(visitor.getByLabel('Assistências de ' + players[1]!.name, { exact: true })).toHaveText('1');
   await expect(visitor.getByRole('button', { name: liveGoal, exact: true })).toHaveCount(0);
@@ -157,7 +168,7 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await staleTab.getByRole('button', { name: 'Registrar resultado (inclusive retroativo)' }).click();
   await expect(staleTab.getByLabel('Gols - Time colete')).toHaveValue('1');
   expect((await page.request.post(admin + '/api/admin/live/' + liveMatch.id, { headers,
-    data: { revision: liveMatch.revision, side: 'A', player: players[2]!.id, field: 'goals', delta: 1 },
+    data: { actionId: randomUUID(), liveRevision: liveMatch.liveRevision, revision: liveMatch.revision, side: 'A', player: players[2]!.id, field: 'goals', delta: 1 },
   })).status()).toBe(200);
   await page.getByRole('button', { name: 'Finalizar partida' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'O placar ao vivo mudou' })).toBeVisible();
@@ -291,6 +302,19 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(visitor.getByText('50 + 50 × saldo do time ÷ 5', { exact: false })).toBeVisible();
   await expect(visitor.getByRole('heading', { name: 'Histórico de partidas e rating' })).toBeVisible();
   expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await visitor.goto(publicSite + '/jogadores?atleta=' + keeperId + '&temporada=2027');
+  await expect(visitor.getByText('Partidas completas sem sofrer gols')).toBeVisible();
+  await expect(visitor.getByText(/Gols sofridos por 60 minutos/)).toHaveCount(0);
+  // A API não permite criar novas atuações parciais. Simule a resposta de um perfil legado.
+  await visitor.route('**/api/public/season?season=2027', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const keeper = data.players.find((p: Player) => p.id === keeperId).goalkeeper;
+    Object.assign(keeper, { partialGames: 1, measuredMinutes: 90, average60: 2 });
+    await route.fulfill({ response, json: data });
+  });
+  await visitor.reload();
+  await expect(visitor.getByText('Gols sofridos por 60 minutos (90 min avaliados)')).toBeVisible();
   await visitorContext.close();
   const composition = liveMatch.planned;
   const legacyComposition = { ...composition, B: { ...composition.B, mode: 'fixed' as const,
@@ -332,8 +356,13 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   expect(corrected.result?.participants.find((participant) => participant.player === keeperId)?.role).toBe('keeper');
   expect(corrected.result?.participants.find((participant) => participant.player === assistant.id)?.reference).toBe('B');
   await exerciseDraw(page, info);
+  let analyses = 0;
+  page.on('request', request => { if (request.url() === admin + '/api/admin/calibration') analyses++; });
   await page.goto(admin + '/configuracoes');
   const panel = page.locator('.calibration-panel');
+  await expect(panel.getByRole('button', { name: 'Analisar partidas' })).toBeVisible();
+  expect(analyses).toBe(0);
+  await panel.getByRole('button', { name: 'Analisar partidas' }).click();
   await expect(panel.getByText('Sorteio liberado', { exact: true })).toBeVisible();
   await expect(panel.getByRole('article')).toHaveCount(6);
   await expect(panel.getByRole('article').filter({ hasText: 'Simulações válidas' }).locator('strong')).toHaveText('100%');
@@ -346,4 +375,15 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await test.step('Verificar goleiros, foco dos cards e persistência da escalação incompleta', () => exerciseCards(page, info));
   await test.step('Recuperar uma criação alterada e corrigir um rascunho antigo', () => exerciseRecovery(page, admin, liveMatch));
   await test.step('Proteger o placar e o cadastro durante edições simultâneas', () => exerciseConflicts(page, admin, liveMatch, plannedStarter));
+  await test.step('Cancelar sem gravar uma correção incompleta', async () => {
+    await page.goto(admin + '/partidas');
+    await page.getByRole('button', { name: new RegExp(dateLabel) }).click();
+    await page.getByLabel('Gols - Panelinha FC').fill('0');
+    await expect(page.getByRole('button', { name: 'Concluir correção' })).toBeDisabled();
+    page.once('dialog', d => d.accept());
+    await page.getByRole('button', { name: 'Cancelar partida' }).click();
+    await expect(page.getByText('Partida salva. Cancelada.')).toBeVisible();
+    const after = await (await page.request.get(admin + '/api/admin/matches/' + stored.id)).json() as Match;
+    expect(after.result).toEqual(stored.result);
+  });
 });

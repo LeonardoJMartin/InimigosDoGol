@@ -1,6 +1,6 @@
 # Implantação na VPS Oracle
 
-Os artefatos de cada execução aprovada do GitHub Actions são `web-public`, `web-admin` e `api-linux-x64`. A VPS recebe arquivos compilados e executa uma única API para os dois domínios.
+Baixe os quatro arquivos originais da mesma execução aprovada do GitHub Actions — `web-public.zip`, `web-admin.zip`, `api-linux-x64.zip` e `release-manifest.zip`. O manifesto identifica o commit, a execução e a tentativa, além dos hashes SHA-256 dos outros três ZIPs. Confira a execução indicada com a aprovada. A verificação pressupõe que o manifesto veio do CI confiável. Recompactar os pacotes altera os hashes.
 
 ## 1. Levantamento prévio
 
@@ -41,7 +41,14 @@ sudo systemd-analyze verify /etc/systemd/system/inimigos-do-gol*.service /etc/sy
 
 ## 3. Preparação e ativação da versão
 
-Transfira os três artefatos da mesma execução aprovada. Extraia os ZIPs dos frontends em `web-public/` e `web-admin/` e o TAR da API em `api/`, no diretório `/srv/inimigos-do-gol/releases/<SHA>`. Preserve os links internos do TAR. Os arquivos estáticos e a API devem ser legíveis pelos respectivos processos, com o código protegido contra escrita pelo usuário de serviço.
+Para a primeira instalação, transfira os quatro ZIPs e o script `deploy-publication-release.sh` para uma pasta temporária. Nessa pasta, extraia apenas o manifesto e valide a versão antes de extrair os demais pacotes.
+
+```sh
+python3 -m zipfile -e release-manifest.zip .
+bash -c 'source ./deploy-publication-release.sh && verify_manifest . "$1"' _ '<SHA>'
+```
+
+Prossiga somente com a verificação aprovada. Extraia os ZIPs dos frontends em `web-public/` e `web-admin/` e o TAR da API em `api/`, no diretório `/srv/inimigos-do-gol/releases/<SHA>`. Preserve os links internos do TAR. Os arquivos estáticos e a API devem ser legíveis pelos respectivos processos, com o código protegido contra escrita pelo usuário de serviço.
 
 Em uma primeira implantação, provisione a primeira conta administrativa antes de publicar o Caddy e substitua `<SHA>` pela versão escolhida. Para adicionar contas em uma instalação ativa, repita o bloco uma vez por pessoa usando `/srv/inimigos-do-gol/current` no lugar de `/srv/inimigos-do-gol/releases/<SHA>`. Cada conta exige um e-mail distinto. Em uma sessão root, carregue a configuração protegida e forneça as credenciais iniciais pelo terminal sem gravá-las no histórico do shell.
 
@@ -66,7 +73,9 @@ sudo systemctl status inimigos-do-gol.service inimigos-do-gol-backup.timer --no-
 sudo journalctl -u inimigos-do-gol.service -n 50 --no-pager
 ```
 
-Para atualizar a VPS já ativa, o auxiliar `deploy/deploy-publication-release.sh` recebe um diretório de preparação `/tmp/idg-publicacao.XXXXXXXX` e o SHA completo da entrega. Nesse diretório, coloque os três ZIPs do CI, `activate-release.sh` e `checksums.txt`, com os hashes SHA-256 dos ZIPs calculados antes da transferência. O auxiliar valida os arquivos, extrai em uma área temporária, testa a migração em uma cópia do banco e só então disponibiliza o diretório definitivo da versão. Uma nova tentativa pode reutilizar a versão preparada com a mesma lista de hashes.
+Para atualizar a VPS já ativa, o auxiliar `deploy/deploy-publication-release.sh` recebe um diretório de preparação `/tmp/idg-publicacao.XXXXXXXX` e o SHA completo da entrega. Nesse diretório, coloque os três ZIPs da aplicação, `activate-release.sh` e `release-manifest.txt` extraído do quarto ZIP. O auxiliar valida o SHA e os três hashes antes da extração, testa a migração em uma cópia do banco e só então disponibiliza o diretório definitivo da versão. Uma nova tentativa pode reutilizar a versão preparada com o mesmo manifesto.
+
+A migração `0009_live_actions_and_openings` guarda as ações do placar e as amostras de estreia. Ela importa as referências existentes em `rating_history` e remove o vínculo com o placar encerrado nos resultados cancelados. Referências que já tinham sido apagadas em versões antigas só podem ser recuperadas se uma cópia anterior ainda as contiver.
 
 Se o SHA já estiver ativo, a repetição verifica a API, o timer de backup, as rotas pública e administrativa e os serviços do MyFinances. Uma verificação malsucedida encerra o comando com erro.
 
@@ -76,9 +85,10 @@ Se uma interrupção deixar o diretório de ativação presente, confirme que n�
 
 A migração `0008_player_revision` inicia os cadastros existentes na revisão zero. Após a atualização, recarregue as abas da gestão abertas antes da publicação para enviar as revisões exigidas pela API ao editar jogadores e partidas.
 
-No Windows, configure o destino com `$env:IDG_SSH_TARGET = 'usuario@servidor'` ou informe o destino quando solicitado. Use um acesso SSH já configurado. Para publicar, informe o SHA da execução aprovada e a pasta dos três ZIPs. O atalho de atualização da home usa o mesmo procedimento para ativar uma versão completa do CI.
+No Windows, configure o destino com `$env:IDG_SSH_TARGET = 'usuario@servidor'` ou informe o destino quando solicitado. Use um acesso SSH já configurado. Para publicar, informe o SHA da execução aprovada e a pasta dos quatro ZIPs. A ação `Verificar` permite conferir os arquivos sem conexão SSH. A ação `Publicar` repete essa verificação antes de transferir os arquivos. O atalho de atualização da home usa o mesmo procedimento para ativar uma versão completa do CI.
 
 ```powershell
+.\deploy\publicar.ps1 -Acao Verificar -Versao $sha -Artefatos $pastaDosZips
 .\deploy\publicar.ps1 -Acao Publicar -Versao $sha -Artefatos $pastaDosZips
 ```
 

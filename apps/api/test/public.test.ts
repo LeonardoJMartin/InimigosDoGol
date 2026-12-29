@@ -65,6 +65,19 @@ it('divulga somente a publicação confirmada, remarcação e cancelamento sem v
   expect(cancelled).not.toHaveProperty('result');
   expect((await read('all')).validMatches).toBe(0);
 });
+it('resume a próxima partida publicada e o último resultado sem enviar o histórico nem os rascunhos', async () => {
+  const home = () => app.inject({ url: '/api/public/home', headers: { host: new URL(publicOrigin).host } });
+  expect((await app.inject({ url: '/api/public/home', headers: { host: new URL(origin).host } })).statusCode).toBe(403);
+  management.saveMatch({ ...input, date: '2030-01-01', result });
+  expect((await home()).json()).toMatchObject({ next: null, latest: null });
+  const last = management.saveMatch({ ...input, result, status: 'finalized' });
+  const next = management.saveMatch({ ...input, date: '2030-01-05', status: 'confirmed' });
+  expect((await home()).json()).toEqual({ validMatches: 1, requiredMatches: 10, drawAvailable: false,
+    next: { date: next.date, status: 'confirmed' }, latest: { date: last.date, id: last.id, played: { score: result.score } } });
+  management.saveMatch({ ...input, date: '2031-02-03' }, next.id);
+  expect((await home()).json().next).toEqual({ date: '2031-02-03', status: 'rescheduled' });
+});
+
 it('usa uma URL para a foto sem transportar o base64 na temporada ou no placar', async () => {
   management.updatePlayer({ name: 'Atleta 1', nickname: '', active: true, hired: false, positions: [], photo: 'data:image/png;base64,AQID' }, 1, 0);
   management.saveMatch({ ...input, status: 'confirmed' });
@@ -264,7 +277,7 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   const draft = management.saveMatch(input);
   const url = '/api/admin/live/' + draft.id;
   expect(await live()).toEqual([]);
-  const goal = { revision: draft.revision, side: 'A', player: 1, field: 'goals', delta: 1 };
+  const goal = { actionId: crypto.randomUUID(), liveRevision: 0, revision: draft.revision, side: 'A', player: 1, field: 'goals', delta: 1 };
   expect((await app.inject({ method: 'POST', url, headers: adminHeaders, payload: goal })).statusCode).toBe(401);
   expect((await app.inject({ method: 'POST', url, headers: publicHeaders, payload: goal })).statusCode).toBe(403);
   await provisionAdmin(database, config, 'live@example.test', 'live-test-password-2027', 'Administrador');
@@ -278,8 +291,15 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   expect((await change({ ...goal, player: 5 })).statusCode).toBe(400);
   expect((await change({ ...goal, delta: -1 })).statusCode).toBe(400);
   expect((await change(goal)).statusCode).toBe(200);
+  expect((await change(goal)).json().counts[0].goals).toBe(1);
+  expect((await change({ ...goal, player: 2 })).statusCode).toBe(409);
+  expect((await change({ ...goal, actionId: crypto.randomUUID() })).statusCode).toBe(409);
+  goal.actionId = crypto.randomUUID();
+  goal.liveRevision++;
   expect((await change({ ...goal, field: 'assists' })).statusCode).toBe(400);
   expect((await change({ ...goal, player: 2, field: 'assists' })).statusCode).toBe(200);
+  goal.actionId = crypto.randomUUID();
+  goal.liveRevision++;
   expect((await change({ ...goal, player: 3, field: 'assists' })).statusCode).toBe(400);
   expect((await change({ ...goal, delta: -1 })).statusCode).toBe(400);
   expect((await live())[0].counts).toHaveLength(2);
@@ -315,15 +335,15 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   const next = management.saveMatch({ ...input, date: '2027-01-12', status: 'confirmed' });
   expect(await live()).toMatchObject([{ id: next.id, counts: [] }]);
   const rescheduled = management.saveMatch({ ...input, date: '2027-01-19', status: 'confirmed' }, next.id);
-  const nextCount = (revision: number) => app.inject({ method: 'POST', url: '/api/admin/live/' + next.id, headers,
-    payload: { ...goal, revision } });
+  const nextCount = (revision: number, liveRevision = 0) => app.inject({ method: 'POST', url: '/api/admin/live/' + next.id, headers,
+    payload: { ...goal, revision, liveRevision, actionId: crypto.randomUUID() } });
   expect((await nextCount(next.revision)).statusCode).toBe(409);
   expect(management.match(next.id)).toMatchObject({ date: rescheduled.date, liveCounts: [] });
   expect((await nextCount(rescheduled.revision)).statusCode).toBe(200);
   const cancel = { ...input, date: rescheduled.date, status: 'cancelled' as const };
   expect(() => management.saveMatch(cancel, next.id)).toThrow(/cancelamento/);
   const before = management.match(next.id).liveCounts;
-  expect((await nextCount(rescheduled.revision)).statusCode).toBe(200);
+  expect((await nextCount(rescheduled.revision, 1)).statusCode).toBe(200);
   expect(() => management.saveMatch({ ...cancel, cancelCounts: before }, next.id)).toThrow(/cancelamento/);
   management.saveMatch({ ...cancel, cancelCounts: management.match(next.id).liveCounts }, next.id);
   expect(await live()).toEqual([]);
