@@ -6,7 +6,7 @@ O planejamento segue as [regras de negócio](./REGRAS_DE_NEGOCIO.md) e a [arquit
 
 O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezembro, antes da pausa de fim de ano, conforme informado pelo grupo. A temporada regular do sistema começará na primeira partida de 2027. A data exata da retomada dependerá do calendário do futebol.
 
-## Correções de QA validadas localmente em 29 de dezembro de 2026
+## Correções de QA publicadas em 29 de dezembro de 2026
 
 A revisão das alterações sobre `c15dc6c` identificou quatro falhas na recuperação de partidas e nas amostras de estreia. O QA independente aprovou as quatro correções após reexecutar 76 testes focados e verificar casos adicionais em SQLite isolado.
 
@@ -43,7 +43,7 @@ A revisão das alterações sobre `c15dc6c` identificou quatro falhas na recuper
 | 5 | Calibração e liberação da escalação inteligente | Modelo 1.2.1 em produção. Coleta em 0 de 10 partidas válidas. Calibração e liberação pendentes |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
-**Produção em 29/12/2026** — A VPS Oracle executa a versão [`776a2a5`](#correções-e-publicação-na-vps-em-29-de-dezembro-de-2026), com as cinco correções de integridade do placar, edição e publicação.
+**Produção em 29/12/2026** — Às 15h51 de Brasília, a VPS Oracle passou a executar a [versão `ced3a7b`](#publicação-das-correções-qa-01-a-qa-04-na-vps-oracle), com a migração `0010_historical_lineups` e as quatro correções de QA.
 
 A coleta começará com a primeira partida da temporada de 2027. A ativação do sorteio inteligente dependerá de pelo menos dez partidas realizadas e finalizadas, 4 × 4 ou 5 × 5, e da validação do algoritmo. Semanas sem jogo e cancelamentos poderão estender o período de coleta.
 
@@ -278,6 +278,16 @@ Em produção, o Chromium validou por HTTPS a página inicial, a escalação pú
 **Banco de dados** — A migração `0008_player_revision` passou primeiro em uma cópia isolada. Antes de atualizar a produção, o script criou e verificou o backup `pre-deploy-20261229T161202Z-776a2a5c3703bcaead74a91c0959b09e091b9608.sqlite`. Após a ativação, as verificações de integridade e chaves estrangeiras passaram. Os dados esportivos, as contas e as configurações coincidiram com o backup. O banco manteve 17 jogadores, todos com revisão inicial zero, três administradores e nenhuma partida.
 
 **Verificação em produção** — O Chromium carregou o [ranking público](https://inimigosdogol.com.br/ranking) e a [tela de login da gestão](https://gestao.inimigosdogol.com.br/partidas) por HTTPS em computador e celular emulado. A API e o agendamento de backups ficaram ativos e habilitados. O Caddy, o MyFinances e seu túnel continuaram ativos.
+
+### Publicação das correções QA-01 a QA-04 na VPS Oracle
+
+Em 29 de dezembro de 2026, às 18h51 UTC (15h51 de Brasília), a VPS Oracle passou de `c15dc6c` para o [commit `ced3a7b`](https://github.com/LeonardoJMartin/InimigosDoGol/commit/ced3a7b91745d77d4de375a64eeca75626cf3a2a) da branch `main`. A [execução nº 25 do GitHub Actions](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/52589244597) concluiu as 22 etapas com sucesso, incluindo lint, TypeScript, 101 testes Vitest, 12 testes Playwright, builds e testes de publicação e reversão. Os hashes SHA-256 dos pacotes da API Linux, do site público e da gestão conferiram com o manifesto do CI, tanto no computador local quanto na VPS.
+
+**Migração e backups** — A migração `0010_historical_lineups` passou primeiro em uma cópia isolada do banco. A ativação gerou o backup `pre-deploy-20261229T185102Z-ced3a7b91745d77d4de375a64eeca75626cf3a2a.sqlite`. Após a publicação, o serviço de backup gerou `daily-20261229T185127Z.sqlite`. O banco de produção e as duas cópias passaram nas verificações de integridade e chaves estrangeiras. Os dados das colunas preexistentes coincidiram nas 13 tabelas comparadas. A produção manteve 17 jogadores, três administradores e nenhuma partida.
+
+**Validação em produção** — O Chromium verificou o [site público](https://inimigosdogol.com.br) e a [tela de login da gestão](https://gestao.inimigosdogol.com.br/partidas) por HTTPS em computador e celular emulado. O HTML e os arquivos de entrada servidos pelos dois sites coincidiram com os pacotes do CI. Passaram os testes de redirecionamento, navegação, separação dos domínios e bloqueio do acesso administrativo sem sessão. A única resposta HTTP 503 registrada ocorreu no teste previsto de bloqueio da gestão durante a ativação. A API e o agendamento de backups ficaram ativos e habilitados. O Caddy, o MyFinances e seu túnel mantiveram os mesmos processos.
+
+**Restauração e testes isolados na VPS** — Em uma cópia do backup posterior à publicação, a API instalada passou nos cenários QA-01 a QA-04, login e logout, acesso autenticado às fotos, dez partidas sintéticas, dez combinações de formato e quantidade de jogadores, nova sugestão e bloqueios. Após a correção para nove partidas, o sorteio voltou a ficar indisponível. Também passaram 100 consultas públicas e a restauração de um novo backup. As cópias de teste foram removidas. A produção permaneceu sem dados sintéticos e com o sorteio em calibração.
 
 ## Etapa 6 — Evolução e fechamento anual
 
