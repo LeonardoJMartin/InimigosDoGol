@@ -26,9 +26,9 @@ export function countsFit(counts: PlayerCount[], score: Record<Side, number>, co
 const fields: { field: CountField; label: string }[] = [{ field: 'goals', label: 'Gols' }, { field: 'assists', label: 'Assistências' }, { field: 'ownGoals', label: 'Gols contra' }];
 type Roster = LiveMatch['players'];
 
-export function GoalCounter({ composition, counts, players, names = defaultTeamNames, score, onAdjust, pending = false }: {
+export function GoalCounter({ composition, counts, players, names = defaultTeamNames, score, onAdjust, pending = false, reduceOnly = false }: {
   composition: Composition; counts: PlayerCount[]; players: Roster; names?: TeamNames; score?: Record<Side, number>;
-  onAdjust?: (side: Side, player: number, field: CountField, delta: 1 | -1) => void; pending?: boolean;
+  onAdjust?: (side: Side, player: number, field: CountField, delta: 1 | -1) => void; pending?: boolean; reduceOnly?: boolean;
 }) {
   const namesById = new Map(players.map((p) => [p.id, p.nickname || p.name]));
   function canAdjust(side: Side, player: number, field: CountField, delta: number) {
@@ -52,7 +52,7 @@ export function GoalCounter({ composition, counts, players, names = defaultTeamN
           {fields.map(({ field, label }) => <div className="counter-step" key={field}>
             {onAdjust && <Button variant="outline" disabled={pending || !canAdjust(side, id, field, -1)} aria-label={'Diminuir ' + label.toLowerCase() + ' de ' + name + ' (' + names[side] + ')'} onClick={() => onAdjust(side, id, field, -1)}>−</Button>}
             <span aria-label={label + ' de ' + name}>{row[field]}</span>
-            {onAdjust && <Button variant="outline" disabled={pending || !canAdjust(side, id, field, 1)} aria-label={'Aumentar ' + label.toLowerCase() + ' de ' + name + ' (' + names[side] + ')'} onClick={() => onAdjust(side, id, field, 1)}>+</Button>}
+            {onAdjust && !reduceOnly && <Button variant="outline" disabled={pending || !canAdjust(side, id, field, 1)} aria-label={'Aumentar ' + label.toLowerCase() + ' de ' + name + ' (' + names[side] + ')'} onClick={() => onAdjust(side, id, field, 1)}>+</Button>}
           </div>)}
         </div>;
       })}

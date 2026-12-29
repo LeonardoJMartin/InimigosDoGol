@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { Management } from './domain/service.js';
 import { DomainError, MatchConflict, PlayerConflict, countChangeSchema, drawSchema, matchRevision, matchSchema, playerSchema, previewSchema } from './domain/validation.js';
 import { model } from './domain/rating.js';
-import { seasonData, seasonQuery } from './public-routes.js';
+import { seasonData, seasonQuery, sendPlayerPhoto } from './public-routes.js';
 
 const routeId = z.object({ id: z.coerce.number().int().positive() });
 const matchUpdate = matchSchema.extend({ revision: matchRevision });
-const cancellation = matchSchema.pick({ cancellation: true, cancelCounts: true }).extend({ revision: matchRevision });
-const playerUpdate = playerSchema.extend({ revision: z.number().int().nonnegative() });
+const cancellation = matchSchema.pick({ cancellation: true, cancelCounts: true, expectedLiveRevision: true }).extend({ revision: matchRevision });
+const playerUpdate = playerSchema.partial({ photo: true }).extend({ revision: z.number().int().nonnegative() });
 
 export function registerAdminRoutes(app: FastifyInstance, management: Management) {
   app.setErrorHandler((error, request, reply) => {
@@ -19,7 +19,8 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
     request.log.error(error);
     return reply.code(500).send({ message: 'Não foi possível concluir a operação.' });
   });
-  app.get('/api/admin/players', () => management.players());
+  app.get('/api/admin/players', () => management.players('admin'));
+  app.get('/api/admin/players/:id/photo', (request, reply) => sendPlayerPhoto(management, request, reply));
   app.post('/api/admin/players', (request, reply) => reply.code(201).send(management.savePlayer(playerSchema.parse(request.body))));
   app.put('/api/admin/players/:id', (request) => {
     const { revision, ...input } = playerUpdate.parse(request.body);
@@ -30,9 +31,11 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   app.post('/api/admin/live/:id', (request) => management.changeLiveCount(routeId.parse(request.params).id, countChangeSchema.parse(request.body)));
   app.get('/api/admin/matches', () => management.matches());
   app.get('/api/admin/matches/:id', (request) => management.match(routeId.parse(request.params).id));
+  app.post('/api/admin/matches/:id/reduce-count', (request) =>
+    management.reduceDraftCount(routeId.parse(request.params).id, countChangeSchema.parse(request.body)));
   app.post('/api/admin/matches/:id/cancel', (request) => {
     const input = cancellation.parse(request.body);
-    return management.cancelMatch(routeId.parse(request.params).id, input.revision, input.cancellation, input.cancelCounts ?? []);
+    return management.cancelMatch(routeId.parse(request.params).id, input.revision, input.cancellation, input.cancelCounts ?? [], input.expectedLiveRevision);
   });
   app.post('/api/admin/matches', (request, reply) => reply.code(201).send(management.saveMatch(matchSchema.extend({ requestKey: z.uuid() }).parse(request.body))));
   app.put('/api/admin/matches/:id', (request) => {

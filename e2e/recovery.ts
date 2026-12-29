@@ -69,6 +69,38 @@ export async function exerciseRecovery(page: Page, admin: string, source: Match)
   await expect(page.getByText(/^Partida salva\./)).toBeVisible();
   const stored = await (await page.request.get(endpoint)).json() as Match;
   expect(stored.result).toMatchObject({ score: result.score, counts: result.counts, keepers: [] });
+
+  // A API não cria mais períodos parciais. Simule a leitura de um resultado
+  // histórico já reaberto em preparação e confira o envio após desfazer a data.
+  const keeper = composition.B.players[0]!;
+  const legacy: Result = { ...result, counts: undefined,
+    goals: [{ side: 'A', author: composition.A.players[0]!, assist: null, own: false, concededBy: keeper }],
+    keepers: [{ side: 'B', player: keeper, full: false, minutes: 30 }] };
+  await page.route(endpoint, (route) => route.fulfill({ json: { ...stored, result: legacy,
+    historicalLineups: { planned: composition, effective: composition } } }), { times: 1 });
+  page.once('dialog', (dialog) => dialog.accept());
+  await reopen.click();
+  const date = page.getByLabel('Data local');
+  for (const value of ['2029-04-01', stored.date]) {
+    await date.fill(value);
+    await expect(page.getByText(/conserva as atuações parciais/)).toBeVisible();
+    await expect(remove).toHaveCount(0);
+    await expect(page.getByLabel('Goleiro que sofreu o gol')).toBeDisabled();
+    await expect(page.getByLabel('Time beneficiado')).toBeDisabled();
+    await expect(button('Remover gol')).toBeDisabled();
+  }
+  await button('Adicionar gol').click();
+  const extra = page.getByRole('group', { name: 'Gol 2', exact: true });
+  await extra.getByLabel('Goleiro que sofreu o gol').selectOption(String(keeper));
+  await expect(extra.getByLabel('Goleiro que sofreu o gol')).toBeEnabled();
+  await extra.getByRole('button', { name: 'Remover gol' }).click();
+  await expect(button('Remover gol')).toBeDisabled();
+  await page.route(endpoint, (route) => route.fulfill({ json: { ...stored, status: 'finalized', result: legacy } }), { times: 1 });
+  const sent = page.waitForRequest((request) => request.url() === endpoint && request.method() === 'PUT');
+  await finish.click();
+  expect((await sent).postDataJSON()).toMatchObject({ date: stored.date, status: 'finalized',
+    result: { keepers: legacy.keepers, goals: legacy.goals } });
+  await expect(page.getByText('Partida salva. Finalizada.', { exact: true })).toBeVisible();
 }
 
 export async function exerciseConflicts(page: Page, admin: string, source: Match, player: Player) {
@@ -156,13 +188,24 @@ export async function exerciseConflicts(page: Page, admin: string, source: Match
   expect(swapped.planned.B.players.at(-1)).toBe(starter);
   expect(swapped.planned.B.keeper).toBe(planned.B.keeper);
 
+  const original = { date: savedDate, planned, selected: rosterIds, result: null, cancellation: '' };
+  const confirmed = await (await page.request.put(endpoint, { headers,
+    data: { ...original, status: 'confirmed', revision: swapped.revision } })).json() as Match;
+  expect(confirmed.status).toBe('confirmed');
+  expect((await page.request.post(api + '/live/' + match.id, { headers, data: {
+    actionId: randomUUID(), liveRevision: confirmed.liveRevision, revision: confirmed.revision,
+    side: 'A', player: player.id, field: 'goals', delta: 1,
+  } })).status()).toBe(200);
+  expect((await page.request.put(endpoint, { headers,
+    data: { ...original, status: 'draft', revision: confirmed.revision } })).status()).toBe(200);
+
   await page.goto(admin + '/jogadores');
   await page.getByLabel('Buscar jogador').fill('#' + player.id);
   await page.locator('.record').filter({ hasText: player.name + ' · #' + player.id }).getByText('Editar').click();
   await page.getByLabel('Apelido').fill('Edição local');
-  const { name, positions, photo, hired, revision } = player;
+  const { name, positions, hired, revision } = player;
   const url = api + '/players/' + player.id;
-  expect((await page.request.put(url, { headers, data: { name, positions, photo, hired, revision, active: false, nickname: '' } })).status()).toBe(200);
+  expect((await page.request.put(url, { headers, data: { name, positions, hired, revision, active: false, nickname: '' } })).status()).toBe(200);
   const savePlayer = page.getByRole('button', { name: 'Salvar jogador' });
   await savePlayer.click();
   await expect(page.getByRole('alert').filter({ hasText: 'O jogador foi alterado' })).toBeVisible();
@@ -175,4 +218,22 @@ export async function exerciseConflicts(page: Page, admin: string, source: Match
   await expect(page.getByText(name + ' (Edição revisada) · #' + player.id, { exact: true })).toBeVisible();
   const roster = await (await page.request.get(api + '/players')).json() as Player[];
   expect(roster.find((p) => p.id === player.id)).toMatchObject({ nickname: 'Edição revisada', active: false, revision: revision + 2 });
+  await page.goto(admin + '/partidas');
+  await page.getByRole('button', { name: new RegExp('#' + match.id + '\\b') }).click();
+  const correction = page.getByText('Corrigir placar em preparação', { exact: true });
+  await correction.click();
+  await expect(page.getByRole('button', { name: /Aumentar gols/ })).toHaveCount(0);
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Diminuir gols de Edição revisada (Time colete)', exact: true }).click();
+  await expect(page.getByText('Contador corrigido.', { exact: true })).toBeVisible();
+  await expect(correction).toHaveCount(0);
+  const inactive = page.getByLabel(player.name + ' (Edição revisada) · #' + player.id + ' (inativo)', { exact: true });
+  await expect(inactive).toBeChecked();
+  await inactive.click();
+  await expect(inactive).toHaveCount(0);
+  await save.click();
+  await expect(page.getByText('Partida salva. Em preparação.', { exact: true })).toBeVisible();
+  const corrected = await (await page.request.get(endpoint)).json() as Match;
+  expect(corrected.liveCounts).toEqual([]);
+  expect(corrected.selected).not.toContain(player.id);
 }

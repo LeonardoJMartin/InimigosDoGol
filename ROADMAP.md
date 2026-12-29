@@ -6,6 +6,31 @@ O planejamento segue as [regras de negócio](./REGRAS_DE_NEGOCIO.md) e a [arquit
 
 O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezembro, antes da pausa de fim de ano, conforme informado pelo grupo. A temporada regular do sistema começará na primeira partida de 2027. A data exata da retomada dependerá do calendário do futebol.
 
+## Correções de QA validadas localmente em 29 de dezembro de 2026
+
+A revisão das alterações sobre `c15dc6c` identificou quatro falhas na recuperação de partidas e nas amostras de estreia. O QA independente aprovou as quatro correções após reexecutar 76 testes focados e verificar casos adicionais em SQLite isolado.
+
+### QA-01 — Alta — Rating de estreia após migrar uma remarcação
+
+- [x] A [migração 0010](./apps/api/drizzle/0010_historical_lineups.sql) remove as amostras que a versão 0009 deixou em partidas remarcadas sem resultado. A referência de um cancelamento recuperável permanece disponível.
+- Após dez jogos de 4 × 4, o teste cancelou a estreia do nº 9, inativou o nº 8 e o substituiu pelo nº 10 na remarcação. Tanto em preparação quanto em confirmação, a prévia efetiva e a gravação coincidiram antes do arredondamento. Os valores exibidos foram **51,90** para o nº 9 e **55,07** para o time A. A recuperação sem remarcação manteve **50,20** e **54,81**.
+
+### QA-02 — Alta — Rascunho cancelado tratado como resultado histórico
+
+- [x] A migração distingue cancelamentos comprovados de resultados cuja origem a versão 0009 não permite determinar. A gestão sinaliza **Conferir histórico** nesses casos e exige o cadastro atual. A prévia e a finalização rejeitaram o nº 2 na linha após a mudança para goleiro de aluguel no rascunho cancelado. A recuperação comprovada preservou sua função original.
+- As novas amostras guardam a data de referência em `opening_cohorts.source_date`. As de origem incerta ficam fora do cálculo. O [procedimento de atualização](./deploy/README.md) explica como localizar os registros para conferência em uma cópia anterior.
+
+### QA-03 — Alta — Perda de atuação parcial de goleiro após reabertura
+
+- [x] A [API](./apps/api/src/domain/validation.ts) e o [editor](./apps/web/src/management/result.tsx) preservam os períodos históricos e os gols atribuídos até salvar a remarcação com limpeza. O teste recuperou uma atuação de 30 minutos com um gol sofrido após cancelamento, preparação e confirmação.
+- O [teste do editor](./e2e/recovery.ts) simulou a leitura do resultado antigo, alterou a data e voltou à original sem salvar. Conferiu o envio da atuação e da atribuição na finalização. Rascunhos nunca finalizados, inclusive cancelados, permitem corrigir lançamentos inválidos.
+
+### QA-04 — Média — Divergência após retorno automático à preparação
+
+- [x] O [serviço de partidas](./apps/api/src/domain/service.ts) conserva as escalações em `prepareHistory()` e aplica a mesma seleção de amostra na prévia efetiva e no recálculo. O teste recuou o relógio de 12/01 para 11/01, inativou o nº 8 e recuperou a estreia do nº 9 com a referência original. A remarcação com limpeza renovou a amostra. Uma correção de data do jogo finalizado preservou a referência.
+
+**Validação local** — O `pnpm check` aprovou lint, TypeScript, 101 testes Vitest, builds e 12 testes Playwright em computador e celular emulado. Os testes de publicação, manifesto e ativação também passaram. Cinco bancos temporários criados com o código de `c15dc6c` passaram da 0009 para a 0010 com integridade e chaves estrangeiras verificadas. Os [testes de migração](./apps/api/test/historical-lineups.test.ts) e de [reprocessamento](./apps/api/test/management.test.ts) cobrem as regressões. A validação usou dados sintéticos, sem alterar a produção.
+
 ## Visão geral das entregas
 
 | Etapa | Entrega | Situação |
@@ -92,7 +117,7 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 
 **Resultado da implementação** — procedimento local de provisionamento da conta de gestão com Better Auth, sessões administrativas e cadastro público desabilitado. Cadastro de atletas e temporadas anuais, escalação manual com quadra interativa, rodízio e três modalidades de goleiro, lançamento retroativo, placar e eventos, cancelamento, remarcação e correções transacionais. As composições divulgadas original e mais recente são preservadas; a composição efetiva, os ratings individuais e as forças calculadas são armazenados com a versão e os parâmetros do modelo. As consultas administrativas incluem histórico por temporada e evolução individual.
 
-**Modelo inicial 1.0.0** — rating geral inicial de 50, provisório nas cinco primeiras partidas. A avaliação combina resultado ajustado pela força do adversário (60%), saldo limitado a cinco gols (20%) e desempenho individual (20%). Na linha, gols e assistências têm 10% cada, normalizados até três eventos por partida; no gol, a avaliação usa gols sofridos por 60 minutos, com componente neutro quando os dados são insuficientes. A atualização considera 60% da avaliação atual e 40% da média dos últimos cinco desempenhos, incluindo o atual, com taxa de 35% durante o período provisório e 18% depois. A força coletiva usa 75% da média de linha, incluindo rodízio, e 25% da força do gol; referências iniciais 70, 50 e 40 para aluguel, fixo e revezamento. O sorteio inteligente permanece indisponível durante a calibração.
+**Modelo inicial 1.0.0** — rating geral inicial de 50,00, provisório nas cinco primeiras partidas. A avaliação combina resultado ajustado pela força do adversário (60%), saldo limitado a cinco gols (20%) e desempenho individual (20%). Na linha, gols e assistências têm 10% cada, normalizados até três eventos por partida; no gol, a avaliação usa gols sofridos por 60 minutos, com componente neutro quando os dados são insuficientes. A atualização considera 60% da avaliação atual e 40% da média dos últimos cinco desempenhos, incluindo o atual, com taxa de 35% durante o período provisório e 18% depois. A força coletiva usa 75% da média de linha, incluindo rodízio, e 25% da força do gol; referências iniciais de 70,00, 50,00 e 40,00 para aluguel, fixo e revezamento. O sorteio inteligente permanece indisponível durante a calibração.
 
 **Revisão QA independente** — a primeira análise identificou vulnerabilidade de autorização com URLs percent-encoded, inconsistências de tempo e modalidade no gol, prévia de escalação, idempotência, snapshots de publicação, lançamento retroativo de inativos e importação do teste E2E. Os achados foram corrigidos e a segunda análise aprovou a implementação sem bloqueios pendentes, com 13 testes Vitest, TypeScript e oito tentativas anônimas por caminhos codificados bloqueadas. A revisão complementar confirmou a preservação do Host pelo proxy Vite e a acessibilidade do seletor de eventos, sem novos bloqueios.
 
@@ -202,7 +227,7 @@ A implementação da sugestão automática ocorrerá nesta etapa, com dados arti
 
 **Resultado da implementação** — a sugestão enumera as partições válidas com distribuição equilibrada do rodízio, bloqueios e configuração do gol. Minimiza a diferença de força usando o cálculo compartilhado com a edição manual e utiliza as posições preferenciais como critério secundário. Pode distribuir automaticamente até dois goleiros de aluguel, usar goleiros definidos pelo administrador e solicitar uma nova combinação. A quadra e a confirmação preservam a edição livre, com indicação de posições e limites do formato. As trocas efetivas de equipe preservam a participação única de cada atleta.
 
-**Modelo 1.1.0** — mantém os pesos e referências da fórmula inicial. Após dez partidas no histórico cronológico, o rating inicial de novatos utiliza a média dos atletas ativos com cinco participações na função em questão, com referência de 50 quando a amostra dessa função for insuficiente. Os participantes em retorno conservam seu rating. A coorte considerada na estreia é registrada junto ao snapshot para reprocessamentos, e as publicações históricas preservam seus valores e parâmetros originais. As explicações apresentam a regra de inicialização e a gestão disponibiliza a amostra cronológica, a diferença de força, a expectativa e o resultado observado.
+**Modelo 1.1.0** — mantém os pesos e referências da fórmula inicial. Após dez partidas no histórico cronológico, o rating inicial de novatos utiliza a média dos atletas ativos com cinco participações na função em questão, com referência de 50,00 quando a amostra dessa função for insuficiente. Os participantes em retorno conservam seu rating. A coorte considerada na estreia é registrada junto ao snapshot para reprocessamentos, e as publicações históricas preservam seus valores e parâmetros originais. As explicações apresentam a regra de inicialização e a gestão disponibiliza a amostra cronológica, a diferença de força, a expectativa e o resultado observado.
 
 **Liberação condicionada** — o endpoint de sorteio exige sessão administrativa, dez partidas reais finalizadas até a data corrente e dez anteriores à escalação, além da aprovação explícita da versão do modelo. O procedimento está em [deploy](./deploy/README.md#7-aprovação-da-calibração). A aprovação em testes usa exclusivamente bancos isolados com dados artificiais. A coleta real, a calibração, eventual reprocessamento decorrente de ajustes de parâmetros e a liberação em produção permanecem pendentes.
 

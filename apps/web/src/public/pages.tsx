@@ -1,3 +1,4 @@
+import { formatRating } from '../lib/format-rating';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Trophy } from 'lucide-react';
@@ -98,12 +99,12 @@ function Strength({ strength, model, teamNames = defaultTeamNames }: { strength:
   const line = model.weights.line;
   const keeper = model.weights.goalkeeper;
   return <section className="strength-panel"><div className="row strength-row">
-    {sides.map((side) => <div key={side}><small>Força - {teamNames[side]}</small><strong>{points(strength[side].total)}</strong></div>)}
-    <div><small>Diferença</small><strong>{points(strength.difference)}</strong></div></div>
+    {sides.map((side) => <div key={side}><small>Força - {teamNames[side]}</small><strong>{formatRating(strength[side].total)}</strong></div>)}
+    <div><small>Diferença</small><strong>{formatRating(strength.difference)}</strong></div></div>
     <details className="info-panel"><summary>Como os times são calculados?</summary>
       <p>{line * 100}% × média dos ratings de todos os jogadores de linha, incluindo rodízio + {keeper * 100}% × força do goleiro.
         No revezamento, todos entram na média de linha. O goleiro fixo fica fora dessa média.</p>
-      {sides.map((side) => <p key={side}>{teamNames[side]} · linha {points(strength[side].line)} × {line} + gol {points(strength[side].keeper)} × {keeper} = {points(strength[side].total)}</p>)}
+      {sides.map((side) => <p key={side}>{teamNames[side]} · linha {formatRating(strength[side].line)} × {line} + gol {formatRating(strength[side].keeper)} × {keeper} = {formatRating(strength[side].total)}</p>)}
       <p>Referências iniciais no gol: fixo {model.keeperReferences.fixed} ({model.keeperReferences.hired} para goleiro de aluguel), revezamento {model.keeperReferences.rotation}. Modelo {model.version}.</p>
     </details>
   </section>;
@@ -163,7 +164,8 @@ export function LineupsPage() {
 }
 function StatValue({ stats, metric }: { stats: PublicStatistics; metric: Metric }) {
   const value = stats[metric];
-  return <>{metric === 'rating' ? <>{points(stats.rating)} {stats.provisional && <small className="public-badge">Provisório</small>}</> :
+  if (metric === 'ratingChange') return <>{formatRating(value)}</>;
+  return <>{metric === 'rating' ? <>{formatRating(stats.rating)} {stats.provisional && <small className="public-badge">Provisório</small>}</> :
     value === null ? 'Indisponível' : metric === 'pointsRate' ? points(value) + '%' : Number.isInteger(value) ? value : points(value)}</>;
 }
 export function RankingsPage() {
@@ -199,7 +201,7 @@ export function PublicPlayersPage({ showTrophies }: { showTrophies: boolean }) {
         <div><h2>{player.name}{player.nickname && ' (' + player.nickname + ')'}</h2><p className="muted">{player.active ? 'Ativo' : 'Inativo'} · {player.positions.join(' / ') || 'Posições não informadas'}</p></div></div>
         <div className="public-stats">{metrics.map(([metric, label]) => <div key={metric}><span>{label}</span><strong><StatValue stats={player.statistics} metric={metric} /></strong></div>)}</div>
         <p>Forma recente · {player.statistics.recent.length ? player.statistics.recent.map((v) => ({ win: 'V', draw: 'E', loss: 'D' })[v]).join(' · ') : 'Indisponível'}</p>
-        <p>Rating atual: {points(player.rating)} {player.provisional && '· Provisório'}</p><Calibration data={data} /><RatingInfo model={data.model} /><StatisticInfo />
+        <p>Rating atual: {formatRating(player.rating)} {player.provisional && '· Provisório'}</p><Calibration data={data} /><RatingInfo model={data.model} /><StatisticInfo />
         {player.provisional && data.season === 'all' && !player.history.length && <p className="muted">Antes da estreia, o rating é uma estimativa pela função do cadastro. A escalação usa a função e a data da partida.</p>}
       </Card>
       {trophies.length > 0 && <Card className="management-card"><h2>Conquistas na temporada</h2>
@@ -213,7 +215,7 @@ export function PublicPlayersPage({ showTrophies }: { showTrophies: boolean }) {
         const participant = match?.played?.participants.find((p) => p.player === player.id);
         return <div className="record" key={entry.matchId}><Link className="public-link" to={'/partidas?temporada=' + data.season + '#partida-' + entry.matchId}>{date(entry.date)}</Link>
           {match?.played && participant && <p>{teamNamesFor(match.played)[participant.reference]} · {formatMatchScore(match.played)}</p>}
-          <p>Rating {points(entry.before)} → {points(entry.after)}</p></div>;
+          <p>Rating {formatRating(entry.before)} → {formatRating(entry.after)}</p></div>;
       }) : <p className="muted">Nenhuma participação no período.</p>}</Card>
     </div>;
   }}</PublicData>;

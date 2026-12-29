@@ -92,6 +92,36 @@ it('usa uma URL para a foto sem transportar o base64 na temporada ou no placar',
   expect((await app.inject({ url, headers: { host: new URL(origin).host } })).statusCode).toBe(403);
 });
 
+it('lista fotos administrativas por URL e distingue manter, substituir e remover a foto', async () => {
+  const host = new URL(origin).host;
+  const account = { email: 'photo@example.test', password: 'test-only-password-2027' };
+  await provisionAdmin(database, config, account.email, account.password, 'Administrador');
+  const login = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { host, origin }, payload: account });
+  const headers = { host, origin, cookie: login.cookies.map(c => c.name + '=' + c.value).join('; ') };
+  const initial = Buffer.alloc(350000, 1);
+  const fields = { name: 'Novo nome', active: true, positions: [], hired: false, nickname: '' };
+  management.updatePlayer({ ...fields, photo: 'data:image/png;base64,' + initial.toString('base64') }, 1, 0);
+  const roster = await app.inject({ url: '/api/admin/players', headers });
+  expect(roster.body).not.toContain('base64');
+  expect(roster.rawPayload.length).toBeLessThan(5000);
+  const url = roster.json().find((p: { id: number }) => p.id === 1).photo;
+  expect(url).toBe('/api/admin/players/1/photo?v=1');
+  expect((await app.inject({ url, headers: { host } })).statusCode).toBe(401);
+  expect((await app.inject({ url, headers: { ...headers, host: new URL(publicOrigin).host } })).statusCode).toBe(403);
+  const edit = (revision: number, photo?: string) => app.inject({ method: 'PUT', url: '/api/admin/players/1',
+    headers, payload: { ...fields, name: 'Editado', revision, photo } });
+  expect((await edit(1, url)).statusCode).toBe(400);
+  const kept = (await edit(1)).json();
+  expect(kept.photo).toBe('/api/admin/players/1/photo?v=2');
+  expect((await app.inject({ url: kept.photo, headers })).rawPayload).toEqual(initial);
+  const changed = (await edit(2, 'data:image/webp;base64,AQID')).json();
+  const replacement = await app.inject({ url: changed.photo, headers });
+  expect(replacement.headers['content-type']).toBe('image/webp');
+  expect(replacement.rawPayload).toEqual(Buffer.from([1, 2, 3]));
+  expect((await edit(3, '')).json().photo).toBe('');
+  expect((await app.inject({ url, headers })).statusCode).toBe(404);
+});
+
 it.each([true, false])('reconfirma com força atual e preserva a original, passando pela preparação = %s', async (draft) => {
   const confirmed = management.saveMatch({ ...input, status: 'confirmed' });
   management.saveMatch({ ...input, status: 'finalized', date: '2027-01-01', result });
@@ -305,7 +335,7 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   expect((await live())[0].counts).toHaveLength(2);
   expect((await read()).players[0]?.statistics.goals).toBe(0);
   const counts = management.match(draft.id).liveCounts!;
-  const final = { ...result, score: { A: 1, B: 0 }, goals: [], counts, liveSource: { date: input.date, counts } };
+  const final = { ...result, score: { A: 1, B: 0 }, goals: [], counts, liveSource: { date: input.date, counts, liveRevision: goal.liveRevision } };
   const updateUrl = '/api/admin/matches/' + draft.id;
   const update = (payload: object) => app.inject({ method: 'PUT', url: updateUrl, headers, payload });
   const stale = { ...input, revision: confirmed.revision, status: 'finalized',
@@ -345,6 +375,7 @@ it('protege o contador ao vivo, valida os totais e computa o resultado sem inven
   const before = management.match(next.id).liveCounts;
   expect((await nextCount(rescheduled.revision, 1)).statusCode).toBe(200);
   expect(() => management.saveMatch({ ...cancel, cancelCounts: before }, next.id)).toThrow(/cancelamento/);
-  management.saveMatch({ ...cancel, cancelCounts: management.match(next.id).liveCounts }, next.id);
+  const current = management.match(next.id);
+  management.saveMatch({ ...cancel, cancelCounts: current.liveCounts, expectedLiveRevision: current.liveRevision }, next.id);
   expect(await live()).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Composition, MatchInput, Player, PlayerCount, Result, Side } from '@idg/shared';
+import type { Composition, Match, MatchInput, Player, PlayerCount, Result, Side } from '@idg/shared';
 import { effectiveKeepers, goalSide, opposite, sides } from './rating.js';
 
 const id = z.number().int().positive().safe();
@@ -21,7 +21,7 @@ const resultSchema = z.object({
   participants: z.array(z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']).default('line') }).strict()).max(100),
   score: z.object({ A: z.number().int().min(0).max(200), B: z.number().int().min(0).max(200) }).strict(),
   counts: countsSchema.optional(),
-  liveSource: z.object({ date: matchDate, counts: countsSchema }).strict().optional(),
+  liveSource: z.object({ date: matchDate, counts: countsSchema, liveRevision: matchRevision.optional() }).strict().optional(),
   goals: z.array(z.object({ side, author: draftId, assist: id.nullable(), own: z.boolean(), concededBy: id.nullable() }).strict()).max(400),
   keepers: z.array(z.object({ player: draftId, side, full: z.boolean(), minutes: z.number().int().min(1).max(60).nullable() }).strict()).max(200).default([]),
 }).strict();
@@ -41,6 +41,7 @@ export const matchSchema = z.object({
   resetResult: z.boolean().optional(),
   resetCounts: countsSchema.optional(),
   cancelCounts: countsSchema.optional(),
+  expectedLiveRevision: matchRevision.optional(),
 }).strict();
 export const previewSchema = z.object({ date: matchSchema.shape.date, composition: compositionSchema, id: id.optional(),
   effective: z.boolean().optional() }).strict();
@@ -171,9 +172,9 @@ function validateResult(result: Result, selected: number[]) {
 }
 
 // Somente registros anteriores à simplificação podem conservar períodos parciais.
-function automaticRoles(result: Result, saved?: MatchInput): Result {
+function automaticRoles(result: Result, saved?: Match): Result {
   const previous = saved?.result;
-  const provisional = saved?.status === 'draft' || saved?.status === 'confirmed';
+  const provisional = saved && saved.status !== 'finalized' && !saved.historicalLineups;
   const { composition, keepers } = result;
   const partial = keepers.filter((entry) => !entry.full);
   const old = previous?.keepers.filter((entry) => !entry.full) ?? [];
@@ -186,6 +187,14 @@ function automaticRoles(result: Result, saved?: MatchInput): Result {
   }
   require(retained === partial.length && (provisional || partial.length === old.length),
     'A atuação do jogador no gol é integral e automática. Não altere períodos históricos.');
+  if (previous && !provisional) for (const entry of old) {
+    require(composition[entry.side].players.includes(entry.player) &&
+      result.participants.some((p) => p.player === entry.player && p.sides.includes(entry.side)),
+      'Preserve a participação do goleiro do período histórico.');
+    const attributed = (record: Result) => record.goals.filter((goal) =>
+      goal.side === opposite(entry.side) && goal.concededBy === entry.player).length;
+    require(attributed(result) >= attributed(previous), 'Preserve os gols atribuídos ao goleiro do período histórico.');
+  }
   for (const side of sides) {
     const team = composition[side];
     if (partial.some((entry) => entry.side === side)) {
@@ -205,18 +214,26 @@ function automaticRoles(result: Result, saved?: MatchInput): Result {
   return { ...result, participants };
 }
 
-export function validateMatch(input: MatchInput, players: Map<number, Player>, previous?: MatchInput): MatchInput {
+export function historicalLineups(match: Pick<Match, 'status' | 'planned' | 'result' | 'date' | 'historicalLineups'>, date: string) {
+  if (match.status === 'finalized' && match.result) return { planned: match.planned, effective: match.result.composition };
+  return match.date === date ? match.historicalLineups : null;
+}
+
+export function validateMatch(input: MatchInput, players: Map<number, Player>, previous?: Match): MatchInput {
   require(unique(input.selected), 'Participantes selecionados em duplicidade.');
   require(input.selected.every((player) => players.has(player)), 'Jogador desconhecido.');
   require(input.selected.every((player) => players.get(player)?.active || input.status !== 'confirmed'), 'Selecione apenas jogadores ativos.');
   validateComposition(input.planned, input.selected, input.status === 'confirmed');
+  const historical = previous && historicalLineups(previous, input.date);
+  if (historical && previous?.result?.keepers.some((entry) => !entry.full)) {
+    require(input.result, 'Preserve o resultado com períodos históricos no gol.');
+  }
   if (input.result) input = { ...input, result: automaticRoles(input.result, previous) };
   if (input.status !== 'cancelled') {
-    const historical = previous?.status === 'finalized' ? previous : undefined;
     validateHiredKeepers(input.planned, hiredIds(players, historical?.planned));
     if (input.result) {
       const { composition, keepers } = input.result;
-      const hired = hiredIds(players, historical?.result?.composition);
+      const hired = hiredIds(players, historical?.effective);
       validateHiredKeepers(composition, hired);
       for (const entry of keepers) {
         const team = composition[entry.side];

@@ -1,3 +1,4 @@
+import { formatRating } from '../lib/format-rating';
 import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import type { CalibrationEntry, CalibrationKey, CalibrationStatus } from '@idg/shared';
@@ -23,6 +24,7 @@ const number = (value: number | null) => value === null ? '—' : value.toLocale
 function Indicator({ data, name }: { data: CalibrationStatus; name: CalibrationKey }) {
   const { value, count, grade, target, limit, minimum, lowerIsBetter } = data.metrics[name];
   const unit = name === 'stability' ? ' pts' : '%';
+  const format = name === 'stability' ? (n: number | null) => formatRating(n, '—') : number;
   const countLabel = name === 'stability' ? (count === 1 ? 'atuação' : 'atuações')
     : name === 'simulation' ? (count === 1 ? 'simulação' : 'simulações') : (count === 1 ? 'jogo' : 'jogos');
   const descriptions = {
@@ -37,13 +39,13 @@ function Indicator({ data, name }: { data: CalibrationStatus; name: CalibrationK
   const skipped = name === 'simulation' ? data.validMatches - count : 0;
   return <article className="calibration-indicator">
     <h3>{labels[name]}</h3>
-    <div className="row"><strong>{number(value)}{value !== null && unit}</strong>
+    <div className="row"><strong>{format(value)}{value !== null && unit}</strong>
       <span className="calibration-grade" data-grade={grade}>{undefinedGain ? 'Sem comparação' : grades[grade]}</span>
     </div>
     <p>{count} {countLabel}{count < minimum && ' · mínimo de ' + minimum}</p>
     {skipped > 0 && <p>{skipped} {skipped === 1 ? 'partida sem simulação' : 'partidas sem simulação'} · veja o histórico</p>}
     <p className="muted">{undefinedGain ? 'Todos os jogos terminaram empatados. O erro neutro é zero.' : descriptions[name]}</p>
-    <footer>Meta {lowerIsBetter ? '≤' : '≥'} {target}{unit} · Reprova {lowerIsBetter ? '>' : '<'} {limit}{unit}</footer>
+    <footer>Meta {lowerIsBetter ? '≤' : '≥'} {format(target)}{unit} · Reprova {lowerIsBetter ? '>' : '<'} {format(limit)}{unit}</footer>
   </article>;
 }
 
@@ -52,12 +54,12 @@ function HistoryRow({ entry }: { entry: CalibrationEntry }) {
   return <li>
     <div><b>{entry.date.split('-').reverse().join('/')} · #{entry.id}</b><p>{entry.format} × {entry.format}</p></div>
     <div><b>{entry.favoritism === 'balanced' ? 'Equilibrado' : 'Favorito ' + (difference > 0 ? 'A' : 'B') + ' · ' + bands[entry.favoritism]}</b>
-      <p>Força A − B {number(difference)}</p></div>
+      <p>Força A − B {formatRating(difference)}</p></div>
     <div><b>A {score.A} × {score.B} B</b><p>Saldo A {entry.margin}</p></div>
     <div>Expectativa A {number(entry.predictedA)}<p>Resultado A {entry.actualA}</p></div>
     <div>{'skipped' in simulation ? <>Não aplicável<p>{simulation.skipped}</p></> :
       'error' in simulation ? <span className="form-error">{simulation.error}</span> : <>
-      Simulação {number(simulation.difference)}<p>Mínimo {number(simulation.minimum)}</p></>}</div>
+      Simulação {formatRating(simulation.difference)}<p>Mínimo {formatRating(simulation.minimum)}</p></>}</div>
   </li>;
 }
 
@@ -69,7 +71,7 @@ function CalibrationDetails({ data }: { data: CalibrationStatus }) {
       <p>Após {data.requiredMatches} jogos, recomendamos aprovação com redução do erro de pelo menos {data.metrics.improvement.target}%, todas as simulações aplicáveis válidas, amostras suficientes e nenhum indicador reprovado. Alertas nos demais indicadores aparecem como ressalvas.</p>
       <p>Uma reprovação pede revisão. Amostra insuficiente ou redução do erro abaixo da meta mantém o modelo em observação quando não há reprovações.</p>
       <p>Os indicadores estatísticos exigem 5 observações cada. Valores entre a meta e a reprovação indicam atenção. A classificação usa os valores sem arredondamento.</p>
-      <p>Cada simulação mantém os goleiros e bloqueia um jogador de linha no time A para testar a regra. Aceitamos até um participante de diferença e até {number(data.drawTolerance)} ponto acima da menor diferença possível. A simulação testa as regras do sorteio. O equilíbrio em campo depende dos resultados reais.</p>
+      <p>Cada simulação mantém os goleiros e bloqueia um jogador de linha no time A para testar a regra. Aceitamos até um participante de diferença e até {formatRating(data.drawTolerance)} ponto acima da menor diferença possível. A simulação testa as regras do sorteio. O equilíbrio em campo depende dos resultados reais.</p>
       <p>A primeira revisão ocorre aos 10 jogos, depois aos 15, 20, 30 e 50. A partir daí, a cada 25 partidas.</p>
     </details>
     <details><summary>Erro de previsão e peso dos goleiros</summary>

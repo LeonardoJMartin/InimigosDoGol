@@ -120,7 +120,7 @@ O SQLite utilizará um arquivo persistente em disco local, separado dos artefato
 - Utilizar o modo WAL para favorecer consultas durante operações de escrita. [Documentação do SQLite](https://sqlite.org/wal.html).
 - Ativar a integridade referencial, configurar a espera em caso de contenção de escrita e utilizar transações para alterações relacionadas.
 - Versionar o esquema e as migrações gerenciadas pelo Drizzle ORM.
-- Armazenar as fotografias enviadas pela gestão no SQLite. Elas são incluídas na cópia consistente do banco. A consulta pública da temporada fornece URLs para as fotos enviadas. O navegador solicita as imagens em `GET /api/public/players/:id/photo`.
+- Armazenar as fotografias enviadas pela gestão no SQLite e incluí-las no backup. A temporada pública usa `GET /api/public/players/:id/photo` e a lista da gestão usa `GET /api/admin/players/:id/photo` com a revisão do cadastro na URL. No PUT do jogador, omitir `photo` mantém o arquivo, enviar uma string vazia remove a foto e enviar uma imagem substitui o conteúdo.
 
 ### 7.1. Entidades principais
 
@@ -141,7 +141,11 @@ O histórico das partidas, seus contadores individuais finalizados e os eventos 
 
 A partida possui um contador provisório persistido em SQLite, separado do resultado final. A API pública `GET /api/public/live` fornece apenas partidas confirmadas e seus jogadores e totais. As rotas administrativas `GET /api/admin/live` e `POST /api/admin/live/:id` exigem autorização de gestão. As alterações incrementais são transacionais, limitadas aos jogadores da escalação e validadas no servidor. O frontend espera três segundos após concluir cada leitura antes de iniciar a próxima. O cancelamento compara os contadores confirmados pelo administrador com o estado atual.
 
-Ao abrir o resultado, a gestão guarda a data e os totais provisórios lidos. Na mesma transação que grava o resultado e limpa o contador, a API compara os totais lidos com os atuais. Se houver divergência, retorna HTTP 409 e mantém o placar provisório disponível para recarga. Resultados legados continuam no formato detalhado durante a correção, com autoria, assistência e atribuição ao goleiro por evento.
+Ao abrir o resultado, a gestão guarda a data, os totais provisórios e a revisão do placar em `liveSource`. Cancelamentos e remarcações enviam `expectedLiveRevision`. A API compara a revisão e os totais na transação de gravação. Uma divergência retorna HTTP 409. A revisão do placar volta a zero ao encerrar a contagem ou remarcar, quando também muda a revisão da partida. Resultados legados continuam no formato detalhado durante a correção, com autoria, assistência e atribuição ao goleiro por evento.
+
+Em preparação, `POST /api/admin/matches/:id/reduce-count` permite apenas diminuir contadores existentes. Usa as duas revisões e a mesma deduplicação de ações do placar confirmado. A partida permanece fora da lista pública de placares.
+
+Ao cancelar uma partida finalizada ou devolvê-la automaticamente à preparação, `historical_lineups` conserva as composições planejada e efetiva usadas na validação da função de cada jogador. A prévia efetiva e o recálculo consultam a mesma amostra em `opening_cohorts`, vinculada à partida, ao jogador e à data salva em `source_date`. A remarcação com limpeza descarta a escalação histórica e as amostras da partida na mesma transação. Uma correção de data de um resultado finalizado atualiza o vínculo e mantém a referência. A migração sinaliza com `history_review` os casos de origem incerta para [conferência em cópia anterior](./deploy/README.md).
 
 A criação registra uma assinatura do pedido validado em `creation_hash`. Uma repetição idêntica da chave e do conteúdo retorna a partida existente. Dados diferentes ou uma chave antiga sem assinatura geram HTTP 409 com o identificador da partida, para permitir a revisão sem duplicação. Se outra gravação já alterou a partida, a gestão bloqueia o envio do formulário local até que o usuário reabra a versão salva. A revisão usada na próxima gravação acompanha os dados carregados.
 

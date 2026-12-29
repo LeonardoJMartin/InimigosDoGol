@@ -8,6 +8,32 @@ import { applyMigrations } from '../src/db/migrations.js';
 import { settings } from '../src/db/schema.js';
 
 describe('Fundação do SQLite', () => {
+  it('migra cancelamentos comprovados sem atribuir funções históricas a rascunhos nem zerar o placar aberto', () => {
+    const { sqlite } = openDatabase(':memory:');
+    try {
+      const folder = new URL('../drizzle/', import.meta.url);
+      const journal = JSON.parse(readFileSync(new URL('meta/_journal.json', folder), 'utf8'));
+      for (const { tag } of journal.entries.slice(0, 10)) sqlite.exec(readFileSync(new URL(tag + '.sql', folder), 'utf8'));
+      sqlite.exec(`
+        INSERT INTO seasons VALUES (2027);
+        INSERT INTO players(name,nickname,photo,positions,hired,active) VALUES ('Teste','','','[]',0,1);
+        INSERT INTO matches(date,season,status,selected,planned,result,cancellation,live_revision) VALUES
+        ('2027-01-01',2027,'cancelled','[1]','{"format":5}','{"composition":{"format":4}}','',3),
+        ('2027-01-02',2027,'cancelled','[1]','{"format":5}','{"composition":{"format":4}}','',0),
+        ('2027-01-03',2027,'confirmed','[1]','{}',NULL,'',4);
+        UPDATE matches SET revision = 1 WHERE status = 'cancelled';
+        INSERT INTO opening_cohorts VALUES (1,1,'[1]');
+      `);
+      sqlite.exec(readFileSync(new URL('0010_historical_lineups.sql', folder), 'utf8'));
+      expect(sqlite.prepare('SELECT historical_lineups, history_review, live_revision FROM matches ORDER BY id').all()).toEqual([
+        { historical_lineups: '{"planned":{"format":5},"effective":{"format":4}}', history_review: 0, live_revision: 0 },
+        { historical_lineups: null, history_review: 1, live_revision: 0 },
+        { historical_lineups: null, history_review: 0, live_revision: 4 },
+      ]);
+      expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+    } finally { sqlite.close(); }
+  });
+
   it('migra as referências de estreia e desvincula apenas resultados cancelados na versão 0009', () => {
     const { sqlite } = openDatabase(':memory:');
     try {

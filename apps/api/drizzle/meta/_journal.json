@@ -71,6 +71,13 @@
       "when": 1798562496809,
       "tag": "0009_live_actions_and_openings",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798565555431,
+      "tag": "0010_historical_lineups",
+      "breakpoints": true
     }
   ]
 }

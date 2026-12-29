@@ -23,7 +23,7 @@ export function initialResult(composition: Composition): Result {
 
 export function importLiveResult(result: Result, match: Match): Result {
   const counts = match.liveCounts ?? [];
-  const liveSource = { date: match.date, counts };
+  const liveSource = { date: match.date, counts, liveRevision: match.liveRevision };
   if (!result.counts) return { ...result, liveSource };
   return { ...result, score: { A: countScore(counts, 'A'), B: countScore(counts, 'B') }, counts, liveSource };
 }
@@ -39,17 +39,20 @@ export function unassignedResultEntries({ composition, counts, keepers }: Result
   };
 }
 
-function PlayerSelect({ label, value, ids, players, onChange, emptyLabel = 'Selecionar' }: {
+function PlayerSelect({ label, value, ids, players, onChange, emptyLabel = 'Selecionar', disabled }: {
+  disabled?: boolean;
   label: string; value: number | null; ids: number[]; players: Player[]; onChange: (id: number | null) => void; emptyLabel?: string;
 }) {
-  return <label>{label}<select aria-label={label} value={value || ''} onChange={(event) => onChange(Number(event.target.value) || null)}>
+  return <label>{label}<select disabled={disabled} aria-label={label} value={value || ''} onChange={(event) => onChange(Number(event.target.value) || null)}>
     <option value="">{emptyLabel}</option>
     {!!value && !ids.includes(value) && <option value={value}>{playerName(players.find((p) => p.id === value), value)} (fora da escalação)</option>}
     {ids.map((id) => <option key={id} value={id}>{playerName(players.find((p) => p.id === id), id)}</option>)}
   </select></label>;
 }
 
-function LegacyGoals({ result, players, onChange }: { result: Result; players: Player[]; onChange: (result: Result) => void }) {
+function LegacyGoals({ result, players, historicalResult, onChange }: {
+  result: Result; players: Player[]; historicalResult?: Result | null; onChange: (result: Result) => void;
+}) {
   const teamNames = teamNamesFor(result);
   function update(index: number, goal: Goal) {
     onChange({ ...result, goals: result.goals.map((entry, i) => i === index ? goal : entry) });
@@ -59,11 +62,16 @@ function LegacyGoals({ result, players, onChange }: { result: Result; players: P
     {result.goals.map((goal, index) => {
       const team = result.composition[goal.own ? opposite(goal.side) : goal.side];
       const defendingSide = opposite(goal.side);
+      const attributed = (record: Result) => record.goals.filter((other) =>
+        other.side === goal.side && other.concededBy === goal.concededBy).length;
+      const preserve = historicalResult?.keepers.some((entry) =>
+        !entry.full && entry.side === defendingSide && entry.player === goal.concededBy)
+        && attributed(result) <= attributed(historicalResult);
       const keeper = result.composition[defendingSide].keeper;
       const keepers = [...new Set([...result.keepers.filter((entry) => entry.side === defendingSide).map((entry) => entry.player),
         ...(keeper === null ? [] : [keeper])])].filter((id) => id > 0);
       return <fieldset className="event-card" key={index}><legend>Gol {index + 1}</legend>
-        <label>Time beneficiado<select value={goal.side} onChange={(e) => update(index, { ...goal, side: e.target.value as Side })}>
+        <label>Time beneficiado<select disabled={preserve} value={goal.side} onChange={(e) => update(index, { ...goal, side: e.target.value as Side })}>
           {sides.map((side) => <option key={side} value={side}>{teamNames[side]}</option>)}
         </select></label>
         <label className="check-label"><input type="checkbox" checked={goal.own} onChange={(e) => update(index, {
@@ -73,9 +81,9 @@ function LegacyGoals({ result, players, onChange }: { result: Result; players: P
           onChange={(author) => update(index, { ...goal, author: author ?? 0 })} />
         {!goal.own && <PlayerSelect label="Assistência" emptyLabel="Sem assistência" value={goal.assist} players={players}
           ids={team.players.filter((id) => id !== goal.author)} onChange={(assist) => update(index, { ...goal, assist })} />}
-        <PlayerSelect label="Goleiro que sofreu o gol" emptyLabel="Não informado" value={goal.concededBy}
+        <PlayerSelect label="Goleiro que sofreu o gol" disabled={preserve} emptyLabel="Não informado" value={goal.concededBy}
           ids={keepers} players={players} onChange={(concededBy) => update(index, { ...goal, concededBy })} />
-        <Button variant="outline" onClick={() => onChange({ ...result, goals: result.goals.filter((_, i) => i !== index) })}>Remover gol</Button>
+        <Button disabled={preserve} variant="outline" onClick={() => onChange({ ...result, goals: result.goals.filter((_, i) => i !== index) })}>Remover gol</Button>
       </fieldset>;
     })}
     <Button variant="outline" onClick={() => onChange({ ...result, goals: [...result.goals, {
@@ -84,7 +92,10 @@ function LegacyGoals({ result, players, onChange }: { result: Result; players: P
   </>;
 }
 
-export function ResultEditor({ result, selected, players, provisional, onChange }: { result: Result; provisional: boolean; selected: number[]; players: Player[]; onChange: (result: Result) => void }) {
+export function ResultEditor({ result, selected, players, historicalResult, onChange }: {
+  result: Result; historicalResult?: Result | null; selected: number[]; players: Player[]; onChange: (result: Result) => void;
+}) {
+  const provisional = !historicalResult;
   const [removedParticipants, setRemovedParticipants] = useState<Participation[]>([]);
   const [references, setReferences] = useState<Partial<Record<number, Side>>>({});
   const teamNames = teamNamesFor(result);
@@ -147,7 +158,7 @@ export function ResultEditor({ result, selected, players, provisional, onChange 
         <summary>Placar ao vivo consultado</summary>
         <GoalCounter composition={result.composition} counts={result.liveSource.counts} players={players} names={teamNames} />
       </details>}
-      <LegacyGoals result={result} players={players} onChange={onChange} />
+      <LegacyGoals result={result} players={players} historicalResult={historicalResult} onChange={onChange} />
     </>}
     {unassigned.keepers.length > 0 && <p className="form-error">{provisional
       ? 'Confira a escalação ou remova a atuação provisória sem jogador válido antes de finalizar.'

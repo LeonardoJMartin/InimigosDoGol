@@ -66,6 +66,8 @@ export const matches = sqliteTable('matches', {
   status: text('status').$type<MatchStatus>().notNull(),
   selected: text('selected', { mode: 'json' }).$type<number[]>().notNull(),
   planned: text('planned', { mode: 'json' }).$type<Composition>().notNull(),
+  historicalLineups: text('historical_lineups', { mode: 'json' }).$type<{ planned: Composition; effective: Composition }>(),
+  historyReview: integer('history_review', { mode: 'boolean' }).notNull().default(false),
   result: text('result', { mode: 'json' }).$type<Result>(),
   liveCounts: text('live_counts', { mode: 'json' }).$type<PlayerCount[]>().notNull().default([]),
   liveRevision: integer('live_revision').notNull().default(0),
@@ -91,6 +93,7 @@ export const openingCohorts = sqliteTable('opening_cohorts', {
   matchId: integer('match_id').notNull().references(() => matches.id, { onDelete: 'cascade' }),
   playerId: integer('player_id').notNull().references(() => players.id),
   activeIds: text('active_ids', { mode: 'json' }).$type<number[]>().notNull(),
+  sourceDate: text('source_date'),
 }, (table) => [primaryKey({ columns: [table.matchId, table.playerId] })]);
 
 export const liveActions = sqliteTable('live_actions', {

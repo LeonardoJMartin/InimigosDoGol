@@ -92,7 +92,7 @@ O sorteio inteligente deverá ser disponibilizado após o registro de pelo menos
 
 As primeiras partidas deverão ser registradas normalmente para que seus resultados componham o histórico utilizado no futuro. Uma versão inicial do motor de rating deverá estar disponível antes da primeira partida lançada, permitindo calcular a força das equipes manuais e atualizar os ratings desde o início da coleta. O sistema indicará o período de calibração até a liberação da sugestão automática.
 
-Jogadores novos receberão um rating provisório durante as primeiras cinco partidas disputadas, deixando essa condição após a finalização da quinta participação. O sistema deverá atualizar a avaliação a cada partida válida. O rating individual geral começará em 50 na coleta inicial. Após a coleta inicial, novos jogadores receberão a média dos ratings gerais dos atletas ativos com avaliação consolidada na função em que irão atuar (linha ou gol), utilizando 50 quando ainda não houver referência suficiente. A força específica do goleiro terá as referências da seção 6. Jogadores que retornarem ao grupo manterão seu histórico e rating anteriores.
+Jogadores novos receberão um rating provisório durante as primeiras cinco partidas disputadas, deixando essa condição após a finalização da quinta participação. O sistema deverá atualizar a avaliação a cada partida válida. O rating individual geral começará em 50,00 na coleta inicial. Após a coleta inicial, novos jogadores receberão a média dos ratings gerais dos atletas ativos com avaliação consolidada na função em que irão atuar (linha ou gol), utilizando 50,00 quando ainda não houver referência suficiente. A força específica do goleiro terá as referências da seção 6. Jogadores que retornarem ao grupo manterão seu histórico e rating anteriores.
 
 Se uma correção reduzir a contagem para menos de dez partidas válidas, as novas sugestões automáticas ficarão indisponíveis até que a condição seja restabelecida. A montagem e edição manual continuarão disponíveis.
 
@@ -165,7 +165,7 @@ Cada equipe poderá utilizar uma das configurações abaixo.
 - A compensação deverá usar os dados disponíveis de cada goleiro e a modalidade do gol, sem depender exclusivamente de uma classificação fixa.
 - Uma alteração manual na configuração de goleiro deverá atualizar imediatamente o rating da respectiva equipe.
 - As estatísticas de goleiro deverão considerar o período de atuação nessa função e os gols sofridos atribuíveis a ele, conforme os dados registrados.
-- Os ratings iniciais de referência para o gol serão 70 para goleiro de aluguel, 50 para goleiro fixo do grupo e 40 para revezamento. Essas referências poderão ser calibradas com o histórico.
+- Os ratings iniciais de referência para o gol serão 70,00 para goleiro de aluguel, 50,00 para goleiro fixo do grupo e 40,00 para revezamento. Essas referências poderão ser calibradas com o histórico.
 - As referências acima correspondem à força específica da função de goleiro para compor as equipes. O sistema terá um único rating geral público por jogador, e poderá utilizar a força específica da função no gol internamente para o equilíbrio, conforme os dados disponíveis.
 - O goleiro fixo não integrará a média dos jogadores de linha da equipe. No revezamento no gol, a média de linha incluirá todos os jogadores que se alternam entre linha e gol e o componente de goleiro utilizará a força estimada do revezamento.
 - No revezamento, o lançamento por contador não identifica o responsável individual pelo gol sofrido. O gol sofrido será contabilizado para a equipe; registros históricos detalhados permanecem válidos.
@@ -199,9 +199,11 @@ O administrador deverá registrar o placar final de cada equipe, contendo númer
 ### 8.3. Placar ao vivo
 
 - A seção Placar ao vivo é exibida somente para partidas com escalação confirmada, tanto no site público quanto na gestão. O público consulta os totais, e exclusivamente a gestão autenticada pode incrementá-los ou decrementá-los.
+- Se uma partida confirmada voltar à preparação, a gestão poderá diminuir lançamentos da escalação salva, inclusive de jogadores inativados. Cada correção exige confirmação e preserva os demais lançamentos. A partida continua fora do placar público.
 - Os contadores de gols, assistências e gols contra são persistidos por partida e jogador da escalação, com atualização automática da consulta pública. O placar provisório resulta dos gols registrados, incluindo gols contra.
 - O registro de resultado carrega os contadores e o placar provisório. A composição efetiva pode ser corrigida e os contadores são limitados pelo placar final. A finalização exige a distribuição completa dos gols; assistências são opcionais.
 - Se os contadores mudarem após a abertura do resultado, a gestão deverá recarregar os totais e revisar o lançamento antes de finalizar. O placar provisório permanece disponível durante a revisão.
+- O sistema detecta toda alteração posterior à consulta, mesmo quando um lançamento é desfeito e os totais voltam a coincidir. Finalizar, cancelar ou remarcar exige uma leitura atualizada.
 - Uma tela aberta antes de uma remarcação ou finalização deverá carregar o estado atualizado da partida antes de gravar. O placar de uma data e o resultado já finalizado ficam protegidos contra envios desatualizados.
 - Goleiros fixos integrais recebem os gols sofridos da equipe automaticamente. Não há campo de goleiro que sofreu cada gol nos novos lançamentos.
 - A finalização válida limpa o contador provisório e oculta a seção quando não houver outra escalação confirmada. O cancelamento exige confirmação da partida salva e encerra o contador. Um novo lançamento após a consulta exige nova confirmação. Os dados finais continuam no histórico e nas estatísticas.
@@ -212,9 +214,15 @@ O administrador poderá corrigir escalações, resultados e eventos de partidas 
 
 Partidas registradas gol a gol continuam editáveis por evento. A correção preserva a autoria, a assistência e o goleiro que sofreu cada gol até que o administrador altere o próprio evento.
 
+Ao recuperar na mesma data uma partida finalizada e depois cancelada, valem as funções registradas naquele jogo, mesmo que um participante tenha passado a ser goleiro de aluguel no cadastro. Ao remarcar com limpeza do resultado, a escalação volta a usar o cadastro vigente e o sistema determina novamente a amostra de estreia na finalização.
+
+O retorno automático à preparação preserva as funções e a amostra da estreia. Ao reabrir um resultado histórico, os períodos parciais no gol e os gols já atribuídos a esses goleiros continuam protegidos até salvar uma remarcação com limpeza. Se a versão antiga não permitir confirmar a origem do resultado, a gestão sinaliza a partida para conferência em uma cópia anterior e aplica o cadastro atual.
+
 As correções de partidas finalizadas terão as mesmas validações de uma finalização e só produzirão efeito após serem concluídas com dados consistentes. Será possível corrigir também a data, a situação da partida e o histórico de temporadas encerradas quando a informação original estiver incorreta. O recálculo deverá atualizar as temporadas afetadas e os ratings posteriores, preservando a contagem única de cada partida e os valores válidos durante uma correção pendente.
 
 ## 9. Rating e equilíbrio das equipes
+
+Toda exibição ou citação de rating individual, força de equipe e respectivas variações ou diferenças deve usar exatamente duas casas decimais e vírgula decimal, inclusive em gráficos, históricos e relatórios (por exemplo, 50,00 e 51,90). O arredondamento ocorre apenas na apresentação. O armazenamento, os cálculos, a ordenação e os desempates mantêm a precisão original.
 
 O rating representa uma estimativa da contribuição esportiva do atleta em uma escala de 0 a 100 para fins de montagem das equipes. Deverá evoluir conforme o histórico das partidas e considerar o nível de amostragem disponível.
 

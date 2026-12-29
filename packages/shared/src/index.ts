@@ -95,7 +95,7 @@ export interface Result {
   score: Record<Side, number>;
   goals: Goal[];
   counts?: PlayerCount[];
-  liveSource?: { date: string; counts: PlayerCount[] };
+  liveSource?: { date: string; counts: PlayerCount[]; liveRevision?: number };
   keepers: KeeperAppearance[];
 }
 export interface MatchInput {
@@ -109,6 +109,7 @@ export interface MatchInput {
   resetResult?: boolean;
   resetCounts?: PlayerCount[];
   cancelCounts?: PlayerCount[];
+  expectedLiveRevision?: number;
 }
 export interface Strength {
   line: number | null;
@@ -137,6 +138,8 @@ export interface RatingSnapshot {
 }
 export interface PublishedLineup { composition: Composition; strength: MatchStrength; version: string; date: string; ratings: Player[]; parameters: RatingModel }
 export interface Match extends MatchInput {
+  historicalLineups?: { planned: Composition; effective: Composition } | null;
+  historyReview?: boolean;
   id: number;
   revision: number;
   season: number;

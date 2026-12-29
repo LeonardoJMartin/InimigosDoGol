@@ -43,7 +43,9 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   const first = tile(page, plannedStarter);
   const board = page.locator('.planned-board');
   await expect(board.locator('.lineup-pool button')).toHaveCount(participantCount);
-  await expect(board.locator('img')).toHaveAttribute('src', photo);
+  const photoUrl = '/api/admin/players/' + players.find((p) => p.name === prefix + '-2')!.id + '/photo?v=0';
+  await expect(board.locator('img')).toHaveAttribute('src', photoUrl);
+  await expect(board.locator('img')).toHaveJSProperty('naturalWidth', 1);
   await board.scrollIntoViewIfNeeded();
   const colete = board.getByRole('region', { name: 'Time colete', exact: true });
   if (info.project.name === 'desktop') {
@@ -237,6 +239,7 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   expect(stored.result?.composition.A.positions?.[assistant.id]).toBe('ala');
   await expect(historyMatch.getByText('Placar Panelinha FC 1 × 0 Azar FC', { exact: true })).toBeVisible();
   await page.getByText('Ratings históricos', { exact: true }).click();
+  await expect(page.getByText(/· 50,00 → \d+,\d{2} \(/).first()).toBeVisible();
   await expect(page.getByText('Recalculado em', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await visitor.goto(publicSite + '/partidas');
@@ -265,6 +268,9 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(rankingFilter).toHaveValue('goals');
   await expect(rankingFilter.locator('option')).toHaveText(['Gols', 'Vitórias', 'Assistências', 'Partidas', 'Melhor sequência de vitórias', 'Média de gols por jogo', 'Evolução no rating']);
   await expect(visitor.locator('.ranking-list').getByRole('img', { name: '1º lugar, medalha de ouro' }).first()).toBeVisible();
+  await rankingFilter.selectOption('ratingChange');
+  await expect(visitor.locator('.ranking-list li > strong').first()).toHaveText(/^-?\d+,\d{2}$/);
+  await rankingFilter.selectOption('goals');
   const pairPanel = visitor.locator('.management-card').filter({ has: visitor.getByRole('heading', { name: 'Duplas e confrontos diretos' }) });
   await expect(pairPanel.locator('.record')).toHaveCount(5);
   await expect(pairPanel.locator('.ranking-medal').first()).toBeVisible();
@@ -297,6 +303,10 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await visitor.getByRole('link', { name: prefix + '-1', exact: true }).click();
   await expect(visitor.getByRole('heading', { name: prefix + '-1', exact: true })).toBeVisible();
   await visitor.getByText('Como o rating é calculado?', { exact: true }).click();
+  await expect(visitor.getByText(/Rating inicial 50,00,/)).toBeVisible();
+  await expect(visitor.getByText(/^Rating atual: \d+,\d{2}(?: · Provisório)?$/)).toBeVisible();
+  await expect(visitor.getByText(/^Rating 50,00 → \d+,\d{2}$/).first()).toBeVisible();
+  await expect(visitor.getByText(/^Variação no período: -?\d+,\d{2} pontos\.$/)).toBeVisible();
   await expect(visitor.getByText('Modelo 1.2.1', { exact: false })).toBeVisible();
   await expect(visitor.getByText(/A força específica do goleiro se aproxima/)).toBeVisible();
   await expect(visitor.getByText('50 + 50 × saldo do time ÷ 5', { exact: false })).toBeVisible();
@@ -385,5 +395,20 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
     await expect(page.getByText('Partida salva. Cancelada.')).toBeVisible();
     const after = await (await page.request.get(admin + '/api/admin/matches/' + stored.id)).json() as Match;
     expect(after.result).toEqual(stored.result);
+  });
+  await test.step('Manter a foto ao editar apenas o nome', async () => {
+    await page.goto(admin + '/jogadores');
+    const record = page.locator('.record').filter({ hasText: assistant.name + ' · #' + assistant.id });
+    await record.getByText('Editar', { exact: true }).click();
+    await expect(page.getByAltText('Foto do jogador')).toHaveJSProperty('naturalWidth', 1);
+    const newName = assistant.name + ' atualizado';
+    await page.getByLabel('Nome', { exact: true }).fill(newName);
+    const updating = page.waitForRequest(req => req.url().endsWith('/api/admin/players/' + assistant.id) && req.method() === 'PUT');
+    await page.getByRole('button', { name: 'Salvar jogador' }).click();
+    expect((await updating).postDataJSON()).not.toHaveProperty('photo');
+    const changed = page.locator('.record').filter({ hasText: newName + ' · #' + assistant.id });
+    await expect(changed).toBeVisible();
+    await changed.scrollIntoViewIfNeeded();
+    await expect(changed.locator('img')).toHaveJSProperty('naturalWidth', 1);
   });
 });

@@ -1,3 +1,4 @@
+import { formatRating } from '../lib/format-rating';
 import { DndContext, useDraggable, useDroppable, type DragEndEvent } from '@dnd-kit/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Composition, DrawSuggestion, Player, Position, Preview, Side, Team, MatchInput, TeamNames } from '@idg/shared';
@@ -182,7 +183,6 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
   </div>;
 }
 
-const score = (value: number | null | undefined) => value == null ? 'Indisponível' : value.toFixed(1);
 export function StrengthPanel({ preview, teamNames = defaultTeamNames, withoutTeam = 0 }: {
   preview: Preview | null; teamNames?: TeamNames; withoutTeam?: number;
 }) {
@@ -192,12 +192,12 @@ export function StrengthPanel({ preview, teamNames = defaultTeamNames, withoutTe
   return <section className="strength-panel" aria-live="polite">
     {withoutTeam > 0 && <p className="text-sm font-semibold">Escalação incompleta. {withoutTeam} {withoutTeam === 1 ? 'jogador sem time' : 'jogadores sem time'}.
       {' '}Distribua todos para confirmar ou salve a preparação.</p>}
-    <div className="row strength-row">{sides.map((side) => <div key={side}><small>Força - {teamNames[side]}</small><strong>{score(strength?.[side].total)}</strong>
+    <div className="row strength-row">{sides.map((side) => <div key={side}><small>Força - {teamNames[side]}</small><strong>{formatRating(strength?.[side].total)}</strong>
       <span>{strength?.[side].complete ? (withoutTeam ? 'Time completo' : 'Escalação completa') : 'Escalação incompleta'}</span></div>)}
-    <div><small>Diferença</small><strong>{score(strength?.difference)}</strong></div></div>
+    <div><small>Diferença</small><strong>{formatRating(strength?.difference)}</strong></div></div>
     <details className="info-panel"><summary>Como os times são calculados?</summary>
       <p>{weights.line * 100}% × média dos ratings de todos os jogadores de linha, incluindo rodízio + {weights.goalkeeper * 100}% × força do goleiro. No revezamento, todos entram na média de linha.</p>
-      {sides.map((side) => <p key={side}>{teamNames[side]} · linha {score(strength?.[side].line)} × {weights.line} + gol {score(strength?.[side].keeper)} × {weights.goalkeeper} = {score(strength?.[side].total)}</p>)}
+      {sides.map((side) => <p key={side}>{teamNames[side]} · linha {formatRating(strength?.[side].line)} × {weights.line} + gol {formatRating(strength?.[side].keeper)} × {weights.goalkeeper} = {formatRating(strength?.[side].total)}</p>)}
       <p>Referências iniciais no gol: fixo {references.fixed} ({references.hired} para goleiro de aluguel), revezamento {references.rotation}. Modelo {preview?.model.version ?? '—'}.</p>
     </details>
     <p className="muted">{preview?.drawAvailable ? 'Modelo liberado' : 'Fase de calibração'} · {preview?.validMatches ?? 0} partidas válidas anteriores.</p>
