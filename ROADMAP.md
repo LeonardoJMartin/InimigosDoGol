@@ -15,10 +15,12 @@ O último encontro de 2026 está previsto para ocorrer na semana de 22 de dezemb
 | 2 | Gestão de jogadores, partidas e motor inicial de rating | Concluída e validada por QA e CI |
 | 3 | Primeira versão do site público e publicação | Concluída; publicada em HTTPS e login administrativo confirmado |
 | 4 | Rankings completos, troféus e retrospectiva | Concluída e aprovada por QA, CI e validação interna na VPS |
-| 5 | Calibração e liberação da escalação inteligente | Implementação validada por QA, CI e VPS interna; coleta real, calibração e liberação pendentes |
+| 5 | Calibração e liberação da escalação inteligente | Modelo 1.2.1 em produção. Coleta em 0 de 10 partidas válidas. Calibração e liberação pendentes |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
-A coleta da primeira temporada começará após a publicação da versão operacional, em paralelo com as etapas seguintes. A ativação do sorteio inteligente dependerá de pelo menos dez partidas realizadas e finalizadas, 4 × 4 ou 5 × 5, e da validação do algoritmo. Semanas sem jogo e cancelamentos poderão estender o período de coleta.
+**Produção em 29/12/2026** — A VPS Oracle executa a versão [`776a2a5`](#correções-e-publicação-na-vps-em-29-de-dezembro-de-2026), com as cinco correções de integridade do placar, edição e publicação.
+
+A coleta começará com a primeira partida da temporada de 2027. A ativação do sorteio inteligente dependerá de pelo menos dez partidas realizadas e finalizadas, 4 × 4 ou 5 × 5, e da validação do algoritmo. Semanas sem jogo e cancelamentos poderão estender o período de coleta.
 
 ```mermaid
 flowchart LR
@@ -101,7 +103,7 @@ Esta etapa implementa a operação essencial para coletar os dados completos des
 ## Etapa 3 — Primeira versão pública e implantação
 
 - [x] Implementar o site público sem login, com início, escalações confirmadas ou alterações divulgadas, histórico de partidas e perfis de jogadores.
-- [x] Exibir os rankings básicos de partidas, vitórias, empates, derrotas, gols, assistências e rating, com indicação provisória e da fase de calibração.
+- [x] Exibir rankings de gols, vitórias, assistências, partidas, melhor sequência de vitórias, média de gols por jogo e evolução no rating. Mostrar empates, derrotas, rating e situação provisória nos perfis e indicar a fase de calibração.
 - [x] Exibir as ações públicas de informação sobre a fórmula de rating e da força das equipes, usando os critérios e componentes efetivamente calculados.
 - [x] Aplicar os controles de acesso da API e testar a separação entre os dois domínios.
 - [x] Validar a usabilidade do registro pós-partida e das consultas em celulares.
@@ -214,7 +216,43 @@ A implementação da sugestão automática ocorrerá nesta etapa, com dados arti
 
 **Aprovação técnica e operacional interna** — em 20 de dezembro de 2026, o QA independente confirmou o sucesso do CI, a correspondência dos três artefatos ao SHA implantado e as evidências de implantação, isolamento, proteção, preservação e recuperação. O escopo técnico aplicável da Etapa 5 foi aprovado sem bloqueios pendentes.
 
-**Pendências para conclusão integral** — o banco operacional permanece sem partidas reais e a calibração ainda precisa ser aprovada após a coleta inicial. A versão do modelo permanece sem aprovação operacional para sortear. A ativação do sorteio será feita somente após a validação de pelo menos dez partidas válidas, a eventual recalibração e reprodução do histórico, a atualização das explicações e a aprovação registrada do modelo. A Etapa 3 permanece aberta pela publicação externa condicionada ao registro do domínio.
+**Pendências para conclusão da Etapa 5** — Após a coleta de pelo menos dez partidas reais válidas, a gestão deverá validar a calibração e registrar a aprovação do modelo para liberar o sorteio. Se os parâmetros mudarem, será preciso reprocessar o histórico afetado e atualizar as explicações públicas.
+
+### Publicação do modelo 1.2.1 em 23 de dezembro de 2026
+
+O commit `34846a3948bdacbe0fb0775dd107100c9297f184` entrou em produção na VPS Oracle às 21h30 UTC. O [GitHub Actions](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/51441742037) aprovou o build Linux. Os hashes SHA-256 dos três artefatos instalados correspondem aos do CI. A suíte local passou nos 55 testes Vitest e 10 testes Playwright. O QA independente aprovou as quatro correções e validou 160 cenários de escalação com goleiros de aluguel e 48 rejeições de entradas inválidas.
+
+Antes da publicação, foram verificados os backups `daily-20261223T212455Z.sqlite` e `pre-deploy-20261223T213031Z-34846a3948bdacbe0fb0775dd107100c9297f184.sqlite` em `/var/backups/inimigos-do-gol/`. As 11 tabelas de produção coincidiram com a cópia da ativação. Em restauração isolada na VPS, passaram os testes de autenticação, dez partidas sintéticas, sorteios 4 × 4 e 5 × 5, bloqueios, novas combinações, correção para nove partidas, 100 consultas e restauração de um novo backup. A cópia temporária foi removida.
+
+Os dois domínios responderam por HTTPS. Foram validados o ranking, a explicação do modelo, as páginas de jogadores, escalação e partidas e a tela de login em desktop e celular emulados. A API e o timer de backup ficaram ativos e habilitados. O Caddy, o MyFinances e seu túnel permaneceram ativos. O banco manteve 17 jogadores, três administradores e zero partidas. O sorteio permanece em calibração até a coleta de dez partidas reais e a aprovação do modelo.
+
+### Publicação dos cards de escalação e do painel de calibração em 23 de dezembro de 2026
+
+A VPS ativou o commit `fdd0d2faea8f3be5ffb9cd8397219503ab65b949` às 23h04 UTC. O [GitHub Actions](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/51458536779) aprovou a compilação e os hashes SHA-256 dos três pacotes instalados conferiram com os do CI. O QA independente revisou os cards e o painel. Após as correções, passaram os 62 testes Vitest e os 10 testes Playwright, com cobertura de computador e celular.
+
+Os backups `daily-20261223T225914Z.sqlite` e `pre-deploy-20261223T230453Z-fdd0d2faea8f3be5ffb9cd8397219503ab65b949.sqlite` foram verificados na VPS. As 11 tabelas de produção coincidiram com a cópia anterior à ativação. O banco preservou 17 jogadores, três administradores e zero partidas. O sorteio inteligente segue bloqueado até a revisão de dez partidas reais válidas e a aprovação administrativa do modelo 1.2.1.
+
+Em uma restauração isolada na VPS, a API autenticada retornou os seis indicadores e cinco cenários de goleiro após dez partidas sintéticas. Passaram os testes de sorteio em dez combinações de formato e quantidade de jogadores, bloqueios, correção para nove partidas, 100 consultas e nova restauração. O processo de teste atingiu 179,5 MiB de memória residente. A cópia temporária foi removida.
+
+Em produção, o Chromium validou por HTTPS a página inicial, a escalação pública e o login nas rotas de escalação e configurações da gestão, em computador e celular emulado. A API, o agendamento de backups, o Caddy e os serviços do MyFinances permaneceram ativos. Ao final havia 471 MiB de memória disponível e 35 GiB livres em disco. A confirmação de uma cópia externa do banco segue pendente em Gestão → Configurações → Backup manual.
+
+### Correções e publicação na VPS em 29 de dezembro de 2026
+
+Às 16h12 UTC (13h12 de Brasília), a VPS Oracle passou da versão `85aa371` para o [commit `776a2a5`](https://github.com/LeonardoJMartin/InimigosDoGol/commit/776a2a5c3703bcaead74a91c0959b09e091b9608) da branch `main`. Os hashes SHA-256 dos pacotes da API, do site público e da gestão conferiram com os da [execução nº 22 do GitHub Actions](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/52559609287).
+
+| Correção | Comportamento em produção |
+|---|---|
+| Remarcação | Se os gols, as assistências ou os gols contra mudarem após a consulta do placar, a gestão exige nova confirmação antes de apagar os lançamentos. |
+| Escalação em preparação | A gestão identifica o jogador e a equipe de origem e impede salvar um rascunho que deixe lançamentos ao vivo fora da escalação. |
+| Salvamento da partida | Os campos e os cards ficam bloqueados até a resposta do servidor para evitar a perda de alterações durante a gravação. |
+| Edição simultânea de jogadores | A API rejeita uma revisão desatualizada com HTTP 409. O formulário conserva a edição local e oferece **Reabrir cadastro salvo**. |
+| Publicação e reversão | Durante a ativação, a nova API bloqueia a gestão e a autenticação com HTTP 503. O script encerra a possibilidade de restauração automática do banco antes de liberar as gravações. |
+
+**Testes** — O CI aprovou lint, TypeScript, builds, 76 testes Vitest e 12 testes Playwright. O teste de ativação simulou uma publicação bem-sucedida e quatro falhas envolvendo a migração, a saúde da API, o bloqueio da gestão e o agendamento de backups.
+
+**Banco de dados** — A migração `0008_player_revision` passou primeiro em uma cópia isolada. Antes de atualizar a produção, o script criou e verificou o backup `pre-deploy-20261229T161202Z-776a2a5c3703bcaead74a91c0959b09e091b9608.sqlite`. Após a ativação, as verificações de integridade e chaves estrangeiras passaram. Os dados esportivos, as contas e as configurações coincidiram com o backup. O banco manteve 17 jogadores, todos com revisão inicial zero, três administradores e nenhuma partida.
+
+**Verificação em produção** — O Chromium carregou o [ranking público](https://inimigosdogol.com.br/ranking) e a [tela de login da gestão](https://gestao.inimigosdogol.com.br/partidas) por HTTPS em computador e celular emulado. A API e o agendamento de backups ficaram ativos e habilitados. O Caddy, o MyFinances e seu túnel continuaram ativos.
 
 ## Etapa 6 — Evolução e fechamento anual
 
