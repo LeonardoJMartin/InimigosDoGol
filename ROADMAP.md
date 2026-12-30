@@ -43,7 +43,7 @@ A revisão das alterações sobre `c15dc6c` identificou quatro falhas na recuper
 | 5 | Calibração e liberação da escalação inteligente | Modelo 1.2.1 em produção. Coleta em 0 de 10 partidas válidas. Calibração e liberação pendentes |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
-**Produção em 29/12/2026** — Às 15h51 de Brasília, a VPS Oracle passou a executar a [versão `ced3a7b`](#publicação-das-correções-qa-01-a-qa-04-na-vps-oracle), com a migração `0010_historical_lineups` e as quatro correções de QA.
+**Produção em 30/12/2026** — À 1h10 de Brasília, a VPS Oracle passou a executar a [versão `e4cc79b`](#publicação-na-vps-oracle-em-30-de-dezembro-de-2026), com a migração `0011_player_creations_and_opening_review`, validação de backups e proteção contra cadastros duplicados.
 
 A coleta começará com a primeira partida da temporada de 2027. A ativação do sorteio inteligente dependerá de pelo menos dez partidas realizadas e finalizadas, 4 × 4 ou 5 × 5, e da validação do algoritmo. Semanas sem jogo e cancelamentos poderão estender o período de coleta.
 
@@ -288,6 +288,16 @@ Em 29 de dezembro de 2026, às 18h51 UTC (15h51 de Brasília), a VPS Oracle pass
 **Validação em produção** — O Chromium verificou o [site público](https://inimigosdogol.com.br) e a [tela de login da gestão](https://gestao.inimigosdogol.com.br/partidas) por HTTPS em computador e celular emulado. O HTML e os arquivos de entrada servidos pelos dois sites coincidiram com os pacotes do CI. Passaram os testes de redirecionamento, navegação, separação dos domínios e bloqueio do acesso administrativo sem sessão. A única resposta HTTP 503 registrada ocorreu no teste previsto de bloqueio da gestão durante a ativação. A API e o agendamento de backups ficaram ativos e habilitados. O Caddy, o MyFinances e seu túnel mantiveram os mesmos processos.
 
 **Restauração e testes isolados na VPS** — Em uma cópia do backup posterior à publicação, a API instalada passou nos cenários QA-01 a QA-04, login e logout, acesso autenticado às fotos, dez partidas sintéticas, dez combinações de formato e quantidade de jogadores, nova sugestão e bloqueios. Após a correção para nove partidas, o sorteio voltou a ficar indisponível. Também passaram 100 consultas públicas e a restauração de um novo backup. As cópias de teste foram removidas. A produção permaneceu sem dados sintéticos e com o sorteio em calibração.
+
+### Publicação na VPS Oracle em 30 de dezembro de 2026
+
+O [CI nº 27](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/52675952886) aprovou o [commit `e4cc79b`](https://github.com/LeonardoJMartin/InimigosDoGol/commit/e4cc79b62a2b39a60e89b9c80942447cc799d456) da `main`. Os hashes SHA-256 dos pacotes da API Linux, do site e da gestão coincidiram com o manifesto. Após o teste da migração em uma cópia isolada, a VPS substituiu `ced3a7b` às 04h10 UTC. O MyFinances permaneceu ativo.
+
+**Dados e recuperação** — O banco de produção e as cópias `pre-deploy-20261230T041006Z-e4cc79b62a2b39a60e89b9c80942447cc799d456.sqlite` e `daily-20261230T041103Z.sqlite` passaram em `verify-restore` com três administradores, 17 jogadores e nenhuma partida. Os dados de todas as colunas preexistentes coincidiram nas 13 tabelas comparadas. O agendamento diário está ativo. A gestão ainda não registra confirmação manual de backup externo.
+
+**QA automatizado aprovado** — O Chromium validou oito páginas em cada perfil, desktop e celular emulado, incluindo o acesso à gestão. O HTML e os arquivos de entrada servidos por HTTPS coincidiram com os pacotes do CI. A API respeitou a separação dos domínios e bloqueou os acessos administrativos sem sessão.
+
+Em uma cópia descartável do backup posterior à publicação, repetir o cadastro com a mesma chave retornou o mesmo jogador. Alterar os dados e reutilizar a chave gerou HTTP 409. Também passaram login e logout, proteção das fotos, dez partidas sintéticas, sorteio e bloqueio após correção para nove partidas, 100 consultas públicas e restauração. O teste atingiu 149,1 MiB de memória no pico. A cópia foi removida e o inventário de produção foi conferido novamente.
 
 ## Etapa 6 — Evolução e fechamento anual
 
