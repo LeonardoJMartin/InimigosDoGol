@@ -32,6 +32,8 @@ O comando pede o nome da pessoa administradora e usa esse nome na saudação da 
 
 O cadastro esportivo é independente da conta de acesso. Fotografias enviadas pela gestão são opcionais e persistidas no banco SQLite (até 350 KB por foto no formulário), incluindo-as no backup consistente do banco. Identificadores de jogadores e partidas são permanentes.
 
+Se a conexão cair ao cadastrar um jogador, repita **Salvar jogador** no mesmo formulário, com os mesmos dados. A gestão reutiliza o identificador do pedido. Antes de iniciar **Novo cadastro** ou recarregar a aba, confira a lista para evitar cadastrar a mesma pessoa novamente. Homônimos podem ser cadastrados separadamente.
+
 Na gestão, selecione os nomes da lista do WhatsApp e atribua equipes e modalidade do gol para aquela partida. Salve em preparação ou confirme a escalação. Na partida confirmada, use **Placar ao vivo** para registrar gols, assistências e gols contra. Em **Partidas → Registrar resultado**, o formulário importa o placar provisório. Revise a composição efetiva, a modalidade do gol de cada equipe e o placar antes de finalizar. Se houver lançamentos ao vivo após a abertura do formulário, use **Recarregar placar ao vivo** e reaplique os ajustes necessários.
 
 A confirmação de escalação exige jogadores ativos, inclusive após salvar a preparação. A cada confirmação, a gestão publica a força atualizada e preserva a primeira divulgação. Ao cancelar uma partida salva, confira o placar antes de confirmar. Se houver novos lançamentos durante a confirmação, o sistema interrompe o cancelamento.
@@ -47,6 +49,8 @@ Resultados antigos registrados gol a gol têm um editor de eventos que preserva 
 **Cancelar partida** preserva a última escalação e o último resultado salvos. O sistema registra o motivo, descarta as edições pendentes, encerra o contador e retira o jogo das estatísticas. Para recuperar o resultado, reabra a partida e confira os dados antes de finalizar novamente. O sistema preserva as funções da partida finalizada mesmo após uma mudança no cadastro de goleiro de aluguel. Remarcar com limpeza descarta o resultado e renova a referência de estreia para a nova data. A primeira escalação publicada continua disponível.
 
 Se aparecer **Conferir histórico**, compare o registro com uma cópia anterior do banco antes de salvar. A versão antiga não permite confirmar a origem desse resultado. Até a conferência, vale o cadastro atual dos jogadores.
+
+Se aparecer **Conferir amostras de estreia**, compare os IDs com o backup da data do jogo. O aviso também pode aparecer em partidas corrigidas sem remarcação. Mantenha as amostras se estiverem corretas. Só substitua a lista quando tiver confirmado todos os atletas ativos na data daquela partida. O sistema recalcula os ratings posteriores ao substituir a lista.
 
 No placar, cada ação recebe um identificador único. Uma nova tentativa automática após perda de conexão reutiliza esse identificador. Se aparecer um aviso de falha ou de alteração simultânea, confira os totais atualizados antes de lançar novamente. Depois de atualizar a versão do sistema, recarregue as abas da gestão para usar os novos campos do placar.
 

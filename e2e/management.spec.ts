@@ -21,13 +21,22 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await page.getByRole('button', { name: 'Entrar' }).click();
   await page.getByRole('navigation', { name: 'Navegação administrativa' }).getByRole('link', { name: 'Jogadores' }).click();
   await page.getByLabel('Nome', { exact: true }).fill(prefix + '-1');
+  await page.route('**/api/admin/players', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(201);
+    await route.fulfill({ status: 502, json: { message: 'Cadastro sem resposta.' } });
+  }, { times: 1 });
   await page.getByRole('button', { name: 'Salvar jogador' }).click();
+  await expect(page.getByText('Cadastro sem resposta.')).toBeVisible();
+  await page.getByRole('button', { name: 'Salvar jogador' }).click();
+  await expect(page.getByLabel('Nome', { exact: true })).toHaveValue('');
   await expect(page.getByText(prefix + '-1', { exact: false }).first()).toBeVisible();
   const headers = { origin: admin };
   const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jwioAAAAASUVORK5CYII=';
   for (let i = 2; i <= participantCount; i++) {
     const response = await page.request.post(admin + '/api/admin/players', { headers, data: {
-      name: prefix + '-' + i, nickname: '', photo: i === 2 ? photo : '', positions: i === 2 ? ['pivô'] : [], hired: false, active: true,
+      requestKey: randomUUID(), name: prefix + '-' + i, nickname: '', photo: i === 2 ? photo : '', positions: i === 2 ? ['pivô'] : [], hired: false, active: true,
     } });
     expect(response.status()).toBe(201);
   }
@@ -101,6 +110,8 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(page.getByText(format + ' jogadores · sem reservas', { exact: true })).toBeVisible();
   await page.getByText('Como os times são calculados?', { exact: true }).click();
   await expect(page.getByText('75% × média', { exact: false })).toBeVisible();
+  const references = 'fixo 50,00 (70,00 para goleiro de aluguel), revezamento 40,00';
+  await expect(page.getByText(references)).toBeVisible();
   // A gravação acontece, mas a primeira resposta se perde.
   await page.route('**/api/admin/matches', async (route) => {
     const created = await route.fetch();
@@ -116,7 +127,7 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(page.getByText('Partida salva. Confirmada.', { exact: true })).toBeVisible();
   const visitorContext = await page.context().browser()!.newContext({ viewport: page.viewportSize()! });
   const visitor = await visitorContext.newPage();
-  await visitor.goto(publicSite + '/escalacao');
+  await visitor.goto(publicSite + '/escalacao?temporada=2027');
   await expect(visitor.getByRole('heading', { name: 'Time colete', exact: true }).first()).toBeVisible();
   await expect(visitor.getByRole('heading', { name: 'Time sem colete', exact: true }).first()).toBeVisible();
   await expect(visitor.getByText(prefix + '-1', { exact: true })).toBeVisible();
@@ -127,6 +138,7 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(visitor.locator('.public-marker').filter({ has: visitor.getByRole('link', { name: prefix + '-1', exact: true }) }).locator('img')).toHaveCount(0);
   await visitor.getByText('Como os times são calculados?', { exact: true }).first().click();
   await expect(visitor.getByText('75% × média', { exact: false }).first()).toBeVisible();
+  await expect(visitor.getByText(references).first()).toBeVisible();
   expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('navigation', { name: 'Navegação administrativa' }).getByRole('link', { name: 'Placar ao vivo' }).click();
   await expect(visitor.getByRole('navigation').getByRole('link', { name: 'Placar ao vivo' })).toBeVisible();
@@ -242,7 +254,7 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await expect(page.getByText(/· 50,00 → \d+,\d{2} \(/).first()).toBeVisible();
   await expect(page.getByText('Recalculado em', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await visitor.goto(publicSite + '/partidas');
+  await visitor.goto(publicSite + '/partidas?temporada=2027');
   await expect(visitor.getByRole('heading', { name: dateLabel })).toBeVisible();
   await expect(visitor.getByText('1 × 0', { exact: true }).first()).toBeVisible();
   const matchCard = visitor.locator('[id^="partida-"]').filter({ has: visitor.getByRole('heading', { name: dateLabel, exact: true }) });
@@ -263,7 +275,7 @@ test('gestão completa escalação, finalização, correção e sorteio intelige
   await hideDetails.click();
   await expect(detailsToggle).toHaveAttribute('aria-expanded', 'false');
   await expect(matchCard.getByRole('heading', { name: 'Gols e assistências' })).toBeHidden();
-  await visitor.goto(publicSite + '/ranking');
+  await visitor.goto(publicSite + '/ranking?temporada=2027');
   const rankingFilter = visitor.getByLabel('Classificação por');
   await expect(rankingFilter).toHaveValue('goals');
   await expect(rankingFilter.locator('option')).toHaveText(['Gols', 'Vitórias', 'Assistências', 'Partidas', 'Melhor sequência de vitórias', 'Média de gols por jogo', 'Evolução no rating']);

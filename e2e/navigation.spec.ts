@@ -89,9 +89,21 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
   await expect(page.getByRole('main')).toBeFocused();
   await page.reload();
   await expect(greeting).toBeVisible();
+  await page.route('**/api/admin/statistics', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    for (const trophy of data.trophies) {
+      if (trophy.id === 'craque' || trophy.id === 'revelacao') {
+        trophy.entries = [{ players: [1], sample: 15, place: 1, value: trophy.id === 'craque' ? 50 : -1.5 }];
+      }
+    }
+    await route.fulfill({ response, json: data });
+  });
   await navigation.getByRole('link', { name: 'Troféus' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Troféus');
   await expect(page.getByRole('heading', { name: 'Goleador do Ano' })).toBeVisible();
+  await expect(page.locator('.trophy-grid li > strong').filter({ hasText: /^50,00pontos de rating/ })).toBeVisible();
+  await expect(page.locator('.trophy-grid li > strong').filter({ hasText: /^-1,50pontos de rating/ })).toBeVisible();
   await navigation.getByRole('link', { name: 'Configurações' }).click();
   await expect(page.getByRole('heading', { name: 'Backup manual' })).toBeVisible();
   const confirm = page.getByRole('button', { name: 'Confirmar backup externo' });
@@ -100,7 +112,7 @@ test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
     const [download] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('link', { name: 'Baixar backup SQLite' }).click(),
     ]);
-    expect(download.suggestedFilename()).toMatch(/\.sqlite$/);
+    expect(download.suggestedFilename()).toMatch(/-a1-j\d+-p\d+\.sqlite$/);
     expect(await download.failure()).toBeNull();
     await page.getByLabel('Salvei uma cópia do backup fora da VPS.').check();
     await confirm.click();

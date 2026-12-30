@@ -7,6 +7,7 @@ import { applyMigrations } from '../src/db/migrations.js';
 import { Management } from '../src/domain/service.js';
 import { provisionAdmin } from '../src/auth.js';
 import { statistics } from '../src/domain/statistics.js';
+import { seasonData } from '../src/public-routes.js';
 import { matchSchema } from '../src/domain/validation.js';
 
 const origin = 'https://gestao.inimigosdogol.com.br';
@@ -46,6 +47,23 @@ async function read(season = '2027') {
   expect(response.headers['cache-control']).toBe('no-store');
   return response.json<PublicSeason>();
 }
+it('vira o ano no relógio da gestão, reinicia os totais e mantém o rating de encerramento', () => {
+  let today = '2027-12-31';
+  const service = new Management(database.db, undefined, () => today);
+  service.saveMatch({ ...input, date: today, status: 'finalized', result });
+  const last = seasonData(service);
+  expect(last.season).toBe(2027);
+  const closing = last.players.find(p => p.id === 1)!.statistics.rating;
+  expect(closing).not.toBe(50);
+  today = '2028-01-01';
+  const next = seasonData(service);
+  expect(next).toMatchObject({ season: 2028, currentSeason: 2028, matches: [] });
+  expect(next.players.find(p => p.id === 1)!.statistics).toMatchObject({ games: 0, goals: 0, rating: closing });
+  expect(seasonData(service, '2027').players.find(p => p.id === 1)!.statistics.games).toBe(1);
+  const first = service.saveMatch({ ...input, date: today, status: 'finalized', result });
+  expect(first.ratings.find(p => p.player === 1)!.before).toBe(closing);
+});
+
 it('divulga somente a publicação confirmada, remarcação e cancelamento sem vazar os rascunhos', async () => {
   const draft = management.saveMatch(input);
   expect((await read()).matches).toEqual([]);
@@ -283,7 +301,7 @@ it('registra gols atribuíveis e amostras parciais com duração e atribuição 
   expect(corrected.result?.goals).toEqual(partial.goals);
   historicalMatch(database, management, { ...input, date: '2027-01-06', status: 'finalized', result: { ...partial, goals: result.goals } });
   const player = (await read()).players.find((p) => p.id === 1)!;
-  expect(statistics(management.players(), management.matches(), 2027).trophyMetrics.get(1)?.lineGames).toBe(2);
+  expect(statistics(management.players(), management.matches(), 2027, management.currentSeason()).trophyMetrics.get(1)?.lineGames).toBe(2);
   expect(player.goalkeeper).toMatchObject({ games: 2, partialGames: 2, fullGames: 0, conceded: 1, fullAverage: null, measuredMinutes: 30, average60: 2, cleanSheets: 0 });
   expect(player.goalkeeper.history.map((entry) => entry.average60)).toEqual([2, null]);
 });

@@ -124,6 +124,8 @@ O SQLite utilizará um arquivo persistente em disco local, separado dos artefato
 
 ### 7.1. Entidades principais
 
+`POST /api/admin/players` exige um UUID em `requestKey`. A tabela `player_creations` registra a chave, o ID e o hash dos campos validados na mesma transação da criação. Uma repetição idêntica devolve o jogador com a revisão atual. Conteúdo diferente com a mesma chave retorna HTTP 409. O PUT continua usando a revisão do jogador.
+
 | Entidade | Conteúdo |
 |---|---|
 | Jogador | Identificação única, situação ativo/inativo, foto, posições preferenciais e características esportivas. |
@@ -144,6 +146,10 @@ A partida possui um contador provisório persistido em SQLite, separado do resul
 Ao abrir o resultado, a gestão guarda a data, os totais provisórios e a revisão do placar em `liveSource`. Cancelamentos e remarcações enviam `expectedLiveRevision`. A API compara a revisão e os totais na transação de gravação. Uma divergência retorna HTTP 409. A revisão do placar volta a zero ao encerrar a contagem ou remarcar, quando também muda a revisão da partida. Resultados legados continuam no formato detalhado durante a correção, com autoria, assistência e atribuição ao goleiro por evento.
 
 Em preparação, `POST /api/admin/matches/:id/reduce-count` permite apenas diminuir contadores existentes. Usa as duas revisões e a mesma deduplicação de ações do placar confirmado. A partida permanece fora da lista pública de placares.
+
+Nos resultados antigos com períodos parciais no gol, a presença ou ausência de `counts` determina se a atribuição de gols pode ser avaliada até em um 0 × 0. As correções preservam o formato original.
+
+A migração 0011 sinaliza em `opening_review` partidas já finalizadas cuja revisão permite uma remarcação antiga com nova finalização. As amostras são mantidas até conferência. A gestão chama `POST /api/admin/matches/:id/review-openings` com `revision` e `activeIds`. O valor nulo confirma as referências salvas. Uma lista substitui as referências de estreia da partida e dispara o recálculo na mesma transação. Uma remarcação com limpeza também encerra o aviso.
 
 Ao cancelar uma partida finalizada ou devolvê-la automaticamente à preparação, `historical_lineups` conserva as composições planejada e efetiva usadas na validação da função de cada jogador. A prévia efetiva e o recálculo consultam a mesma amostra em `opening_cohorts`, vinculada à partida, ao jogador e à data salva em `source_date`. A remarcação com limpeza descarta a escalação histórica e as amostras da partida na mesma transação. Uma correção de data de um resultado finalizado atualiza o vínculo e mantém a referência. A migração sinaliza com `history_review` os casos de origem incerta para [conferência em cópia anterior](./deploy/README.md).
 

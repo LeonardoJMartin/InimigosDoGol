@@ -66,6 +66,7 @@ export function PlayersPage() {
     current.readAsDataURL(file);
   }
   const [form, setForm] = useState<PlayerInput>(empty);
+  const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   function refresh() {
@@ -79,7 +80,7 @@ export function PlayersPage() {
     setEditing({ id: player.id, revision: player.revision, photo: player.photo });
     setForm({ name: player.name, nickname: player.nickname, photo: player.photo, positions: player.positions, hired: player.hired, active: player.active });
   }
-  function reset() { cancelRead(); setEditing(undefined); setForm(empty); setError(''); }
+  function reset() { cancelRead(); setEditing(undefined); setForm(empty); setRequestKey(crypto.randomUUID()); setError(''); }
   async function reopen() {
     if (!editing || !window.confirm('Reabrir o cadastro salvo e descartar as alterações deste formulário?')) return;
     setPending(true);
@@ -98,9 +99,13 @@ export function PlayersPage() {
     try {
       if (editing) await api('admin/players/' + editing.id, 'PUT', { ...form, revision: editing.revision,
         photo: form.photo === editing.photo ? undefined : form.photo });
-      else await api('admin/players', 'POST', form);
-      reset(); await refresh();
-    } catch (error) { setError(message(error)); } finally { setPending(false); }
+      else await api('admin/players', 'POST', { ...form, requestKey });
+      reset();
+      await refresh().catch(() => setError('Jogador salvo. Recarregue a página para atualizar a lista.'));
+    } catch (error) {
+      setError(message(error));
+      if (!editing) await refresh().catch(() => undefined);
+    } finally { setPending(false); }
   }
   const visible = players.filter((player) => (player.name + ' ' + player.nickname + ' #' + player.id).toLowerCase().includes(query.toLowerCase()));
   return <>
@@ -126,10 +131,10 @@ export function PlayersPage() {
           <label className="check-label"><input type="checkbox" checked={form.hired} onChange={(e) => setForm({ ...form, hired: e.target.checked })} />Goleiro de aluguel</label>
           <label className="check-label"><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />Ativo</label>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="row"><Button disabled={pending || readingPhoto} type="submit">Salvar jogador</Button>{editing && <>
-            <Button type="button" variant="outline" onClick={() => void reopen()}>Reabrir cadastro salvo</Button>
-            <Button type="button" variant="outline" onClick={reset}>Novo cadastro</Button>
-          </>}</div>
+          <div className="row"><Button disabled={pending || readingPhoto} type="submit">Salvar jogador</Button>
+            {editing && <Button type="button" variant="outline" onClick={() => void reopen()}>Reabrir cadastro salvo</Button>}
+            {(editing || error) && <Button type="button" variant="outline" onClick={reset}>Novo cadastro</Button>}
+          </div>
         </form>
       </Card>
       <Card className="management-card"><h2>Cadastro de jogadores ({players.length})</h2>

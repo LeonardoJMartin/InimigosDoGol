@@ -9,6 +9,8 @@ const routeId = z.object({ id: z.coerce.number().int().positive() });
 const matchUpdate = matchSchema.extend({ revision: matchRevision });
 const cancellation = matchSchema.pick({ cancellation: true, cancelCounts: true, expectedLiveRevision: true }).extend({ revision: matchRevision });
 const playerUpdate = playerSchema.partial({ photo: true }).extend({ revision: z.number().int().nonnegative() });
+const playerCreate = playerSchema.extend({ requestKey: z.uuid() });
+const openingReview = z.object({ revision: matchRevision, activeIds: z.array(z.number().int().positive().safe()).nullable() }).strict();
 
 export function registerAdminRoutes(app: FastifyInstance, management: Management) {
   app.setErrorHandler((error, request, reply) => {
@@ -21,7 +23,10 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   });
   app.get('/api/admin/players', () => management.players('admin'));
   app.get('/api/admin/players/:id/photo', (request, reply) => sendPlayerPhoto(management, request, reply));
-  app.post('/api/admin/players', (request, reply) => reply.code(201).send(management.savePlayer(playerSchema.parse(request.body))));
+  app.post('/api/admin/players', (request, reply) => {
+    const { requestKey, ...input } = playerCreate.parse(request.body);
+    return reply.code(201).send(management.savePlayer(input, requestKey));
+  });
   app.put('/api/admin/players/:id', (request) => {
     const { revision, ...input } = playerUpdate.parse(request.body);
     return management.updatePlayer(input, routeId.parse(request.params).id, revision);
@@ -31,6 +36,10 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   app.post('/api/admin/live/:id', (request) => management.changeLiveCount(routeId.parse(request.params).id, countChangeSchema.parse(request.body)));
   app.get('/api/admin/matches', () => management.matches());
   app.get('/api/admin/matches/:id', (request) => management.match(routeId.parse(request.params).id));
+  app.post('/api/admin/matches/:id/review-openings', (request) => {
+    const { revision, activeIds } = openingReview.parse(request.body);
+    return management.reviewOpenings(routeId.parse(request.params).id, revision, activeIds);
+  });
   app.post('/api/admin/matches/:id/reduce-count', (request) =>
     management.reduceDraftCount(routeId.parse(request.params).id, countChangeSchema.parse(request.body)));
   app.post('/api/admin/matches/:id/cancel', (request) => {

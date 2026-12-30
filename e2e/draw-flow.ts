@@ -12,7 +12,7 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   const players: Player[] = [];
   for (let i = 0; i < 12; i++) {
     const response = await page.request.post(admin + '/api/admin/players', { headers, data: {
-      name: prefix + '-' + i, nickname: '', photo: '', positions: ['fixo'], hired: i === 0, active: true,
+      requestKey: randomUUID(), name: prefix + '-' + i, nickname: '', photo: '', positions: ['fixo'], hired: i === 0, active: true,
     } });
     expect(response.status()).toBe(201);
     players.push(await response.json() as Player);

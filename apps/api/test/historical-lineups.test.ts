@@ -49,11 +49,47 @@ describe('Atualização de partidas da 0009 para a 0010', () => {
     // A amostra da estreia do nº 9 ainda incluía o nº 8 antes da inativação.
     database.sqlite.prepare("INSERT INTO opening_cohorts VALUES (?,9,'[1,2,3,4,5,6,7,8,9,10]')").run(id);
     database.sqlite.exec(migration('0010_historical_lineups'));
+    database.sqlite.exec(migration('0011_player_creations_and_opening_review'));
     const management = new Management(database.db, undefined, () => '2027-12-31');
     management.prepareHistory();
     expect(database.sqlite.pragma('foreign_key_check')).toEqual([]);
     return management;
   }
+
+  it('preserva amostras divergentes já refinalizadas na 0009 até confirmar a lista histórica', () => {
+    const input = game(15, moved);
+    const id = insert(input, 3);
+    const active = [1, 2, 3, 4, 5, 6, 7, 9, 10];
+    database.sqlite.prepare('INSERT INTO opening_cohorts VALUES (?,10,?)').run(id, JSON.stringify(active));
+    const later = insert(game(16, moved), 1);
+    const management = upgrade(id);
+    const old = management.match(id);
+    expect(old.openingReview).toBe(true);
+    expect(management.match(later).openingReview).toBe(false);
+    const rating = (player: number) => management.match(id).ratings.find(r => r.player === player)!;
+    expect(rating(9).before).not.toBe(rating(10).before);
+    const before = management.match(later).ratings;
+    const edited = management.saveMatch(input, id, 3);
+    expect(edited.openingReview).toBe(true);
+    expect(() => management.reviewOpenings(id, 3, active)).toThrow(/Reabra/);
+    expect(() => management.reviewOpenings(id, 4, [1, 1])).toThrow(/repetições/);
+    expect(() => management.reviewOpenings(id, 4, [999])).toThrow(/cadastrados/);
+    expect(management.match(id)).toEqual(edited);
+    expect(management.reviewOpenings(id, 4, active)).toMatchObject({ revision: 5, openingReview: false });
+    expect(rating(9).before).toBe(rating(10).before);
+    expect(rating(9).openingActiveIds).toEqual(active);
+    expect(management.match(later).ratings).not.toEqual(before);
+    expect(management.preview(input.date, moved, id, true).strength).toEqual(management.match(id).effectiveStrength);
+    expect(() => management.reviewOpenings(id, 5, null)).toThrow(/Reabra/);
+  });
+
+  it('permite confirmar uma amostra legítima sem alterar o rating ou a data de recálculo', () => {
+    const id = insert(game(15, moved), 4);
+    const management = upgrade(id);
+    const saved = management.match(id);
+    expect(saved.openingReview).toBe(true);
+    expect(management.reviewOpenings(id, 4, null)).toEqual({ ...saved, revision: 5, openingReview: false });
+  });
 
   it.each(['draft', 'confirmed'] as const)('descarta a referência obsoleta da remarcação em %s', (status) => {
     const input = game(15, moved);

@@ -16,8 +16,7 @@ function summary(player: Player, current: boolean): PublicPlayerSummary {
       average60: null, measuredMinutes: 0, pointsRate: null, cleanSheets: 0, history: [] } };
 }
 
-export function statistics(players: Player[], matches: Match[], season: number | 'all') {
-  const currentYear = Math.max(2027, Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date())));
+export function statistics(players: Player[], matches: Match[], season: number | 'all', currentYear: number) {
   const summaries = players.map((player) => summary(player, season === 'all' || season >= currentYear));
   const byId = new Map(summaries.map((player) => [player.id, player]));
   const pairs = new Map<string, PairStatistics>();

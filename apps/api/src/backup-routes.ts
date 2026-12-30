@@ -41,14 +41,15 @@ export function registerBackupRoutes(app: FastifyInstance, database: ReturnType<
       stream?.destroy();
     });
     try {
-      await backupConnection(database.sqlite, path);
+      const inventory = await backupConnection(database.sqlite, path);
+      const download = filename.replace('.sqlite', '-' + inventory + '.sqlite');
       if (disconnected || reply.raw.destroyed || request.raw.aborted) {
         cleanup();
         return reply.hijack();
       }
       stream = createReadStream(path);
       stream.once('close', cleanup);
-      return reply.type('application/octet-stream').header('Content-Disposition', 'attachment; filename="' + filename + '"')
+      return reply.type('application/octet-stream').header('Content-Disposition', 'attachment; filename="' + download + '"')
         .header('X-Content-Type-Options', 'nosniff').send(stream);
     } catch (error) {
       cleanup();

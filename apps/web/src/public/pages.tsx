@@ -105,7 +105,7 @@ function Strength({ strength, model, teamNames = defaultTeamNames }: { strength:
       <p>{line * 100}% × média dos ratings de todos os jogadores de linha, incluindo rodízio + {keeper * 100}% × força do goleiro.
         No revezamento, todos entram na média de linha. O goleiro fixo fica fora dessa média.</p>
       {sides.map((side) => <p key={side}>{teamNames[side]} · linha {formatRating(strength[side].line)} × {line} + gol {formatRating(strength[side].keeper)} × {keeper} = {formatRating(strength[side].total)}</p>)}
-      <p>Referências iniciais no gol: fixo {model.keeperReferences.fixed} ({model.keeperReferences.hired} para goleiro de aluguel), revezamento {model.keeperReferences.rotation}. Modelo {model.version}.</p>
+      <p>Referências iniciais no gol: fixo {formatRating(model.keeperReferences.fixed)} ({formatRating(model.keeperReferences.hired)} para goleiro de aluguel), revezamento {formatRating(model.keeperReferences.rotation)}. Modelo {model.version}.</p>
     </details>
   </section>;
 }

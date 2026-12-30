@@ -198,7 +198,7 @@ export function StrengthPanel({ preview, teamNames = defaultTeamNames, withoutTe
     <details className="info-panel"><summary>Como os times são calculados?</summary>
       <p>{weights.line * 100}% × média dos ratings de todos os jogadores de linha, incluindo rodízio + {weights.goalkeeper * 100}% × força do goleiro. No revezamento, todos entram na média de linha.</p>
       {sides.map((side) => <p key={side}>{teamNames[side]} · linha {formatRating(strength?.[side].line)} × {weights.line} + gol {formatRating(strength?.[side].keeper)} × {weights.goalkeeper} = {formatRating(strength?.[side].total)}</p>)}
-      <p>Referências iniciais no gol: fixo {references.fixed} ({references.hired} para goleiro de aluguel), revezamento {references.rotation}. Modelo {preview?.model.version ?? '—'}.</p>
+      <p>Referências iniciais no gol: fixo {formatRating(references.fixed)} ({formatRating(references.hired)} para goleiro de aluguel), revezamento {formatRating(references.rotation)}. Modelo {preview?.model.version ?? '—'}.</p>
     </details>
     <p className="muted">{preview?.drawAvailable ? 'Modelo liberado' : 'Fase de calibração'} · {preview?.validMatches ?? 0} partidas válidas anteriores.</p>
   </section>;

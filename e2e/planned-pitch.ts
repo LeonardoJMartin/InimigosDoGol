@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import type { Player, Side } from '../packages/shared/src/index';
 import { localOrigin, ports } from './origins';
 
@@ -25,7 +26,7 @@ export async function exerciseCards(page: Page, info: TestInfo) {
   const players: Player[] = [];
   for (let index = 0; index < 12; index++) {
     const response = await page.request.post(admin + '/api/admin/players', { headers: { origin: admin },
-      data: { name: prefix + '-' + index, nickname: '', active: true, hired: index < 2, photo: '', positions: [] } });
+      data: { requestKey: randomUUID(), name: prefix + '-' + index, nickname: '', active: true, hired: index < 2, photo: '', positions: [] } });
     expect(response.status()).toBe(201);
     players.push(await response.json() as Player);
   }

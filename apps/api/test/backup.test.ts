@@ -3,13 +3,55 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { openDatabase } from '../src/db/client.js';
-import { applyMigrations } from '../src/db/migrations.js';
+import { applyMigrations, migrationsFolder } from '../src/db/migrations.js';
 import { backupDatabase, verifyDatabase } from '../src/db/backup.js';
 import { Management } from '../src/domain/service.js';
 import { provisionAdmin } from '../src/auth.js';
 import { buildApp } from '../src/app.js';
 import { manualBackupStatus } from '../src/backup-routes.js';
 import { settings } from '../src/db/schema.js';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
+
+it('rejeita arquivo vazio, SQLite alheio, versão desconhecida e estrutura incompleta antes de migrar', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'idg-verify-'));
+  const file = join(directory, 'copy.sqlite');
+  try {
+    writeFileSync(file, '');
+    expect(() => verifyDatabase(file)).toThrow(/vazio/);
+    const db = openDatabase(file);
+    try {
+      db.sqlite.exec('CREATE TABLE another(id INTEGER PRIMARY KEY)');
+      expect(() => verifyDatabase(file)).toThrow(/Inimigos do Gol/);
+      db.sqlite.exec('DROP TABLE another');
+      applyMigrations(db);
+      expect(verifyDatabase(file)).toBe('a0-j0-p0');
+      expect(() => verifyDatabase(file, { restore: true })).toThrow(/administrativa/);
+      db.sqlite.exec('DELETE FROM settings');
+      expect(() => verifyDatabase(file)).toThrow(/configuração/);
+      db.sqlite.exec('INSERT INTO settings(id) VALUES(1); DROP TABLE player_creations');
+      expect(() => verifyDatabase(file)).toThrow(/Estrutura/);
+      db.sqlite.exec('UPDATE __drizzle_migrations SET created_at = 0');
+      expect(() => verifyDatabase(file)).toThrow(/migrações/);
+    } finally { db.sqlite.close(); }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+it('verifica cópia 0010 sem antecipar a migração para a nova versão', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'idg-legacy-'));
+  const file = join(directory, 'old.sqlite');
+  const db = openDatabase(file);
+  try {
+    db.sqlite.exec('CREATE TABLE __drizzle_migrations(id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)');
+    for (const migration of readMigrationFiles({ migrationsFolder }).slice(0, 11)) {
+      for (const statement of migration.sql) db.sqlite.exec(statement);
+      db.sqlite.prepare('INSERT INTO __drizzle_migrations(hash,created_at) VALUES(?,?)').run(migration.hash, migration.folderMillis);
+    }
+    expect(verifyDatabase(file)).toBe('a0-j0-p0');
+    expect(db.sqlite.prepare('SELECT count(*) FROM __drizzle_migrations').pluck().get()).toBe(11);
+    applyMigrations(db);
+    expect(verifyDatabase(file)).toBe('a0-j0-p0');
+  } finally { db.sqlite.close(); rmSync(directory, { recursive: true, force: true }); }
+});
 
 it('restaura em ambiente isolado uma cópia consistente do banco em uso, incluindo fotos e autenticação', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'idg-backup-'));
@@ -23,7 +65,9 @@ it('restaura em ambiente isolado uma cópia consistente do banco em uso, incluin
     await provisionAdmin(live, config, 'backup@example.test', 'backup-password-2027', 'Administrador');
     const management = new Management(live.db);
     const player = management.savePlayer({ name: 'Antes do backup', nickname: '', photo: 'data:image/png;base64,AA==', positions: [], active: true, hired: false });
-    await backupDatabase(source, copy);
+    expect(await backupDatabase(source, copy)).toBe('a1-j1-p0');
+    expect(verifyDatabase(copy, { restore: true, expectedInventory: 'a1-j1-p0' })).toBe('a1-j1-p0');
+    expect(() => verifyDatabase(copy, { restore: true, expectedInventory: 'a1-j2-p0' })).toThrow(/inventário/);
     expect(readdirSync(directory).filter((name) => name.startsWith('backup.sqlite'))).toEqual(['backup.sqlite']);
     await expect(backupDatabase(source, copy)).rejects.toThrow(/novo arquivo/);
     management.updatePlayer({ ...player, name: 'Depois do backup' }, player.id, player.revision);
@@ -77,7 +121,7 @@ it('permite baixar e confirmar separadamente o backup externo autenticado, resta
     const download = await app.inject({ url: prefix + 'download', headers });
     expect(download.statusCode).toBe(200);
     expect(download.headers['cache-control']).toBe('no-store');
-    expect(download.headers['content-disposition']).toMatch(/attachment; filename="inimigos-do-gol-.*\.sqlite"/);
+    expect(download.headers['content-disposition']).toMatch(/attachment; filename="inimigos-do-gol-.*-a1-j1-p0\.sqlite"/);
     writeFileSync(filename, download.rawPayload);
     verifyDatabase(filename);
     expect((await app.inject({ url: prefix + 'status', headers })).json()).toMatchObject({ lastExternalBackupAt: null, overdue: true });

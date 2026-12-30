@@ -34,12 +34,12 @@ export const seasonQuery = z.object({ season: z.union([z.literal('all'), z.strin
 export function seasonData(management: Management, requested?: string, admin = false): PublicSeason {
   const matches = management.matches();
   const visible = matches.filter((match) => match.status === 'finalized' || match.status === 'cancelled' || match.lastPublished);
-  const currentYear = Math.max(2027, Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date())));
+  const currentYear = management.currentSeason();
   const seasons = [...new Set([2027, currentYear, ...visible.map((match) => match.season)])].sort((a, b) => b - a);
   const season = requested === 'all' ? 'all' : requested ? Number(requested) : currentYear;
   const inPeriod = (match: Match) => season === 'all' || match.season === season;
   const finalized = matches.filter((match) => match.status === 'finalized' && match.result);
-  const data = statistics(management.players('public'), finalized, season);
+  const data = statistics(management.players('public'), finalized, season, currentYear);
   const trophiesPublic = management.trophiesPublic();
   const calibration = management.drawStatus();
   return { seasons, currentSeason: currentYear, season, model, validMatches: calibration.validMatches, drawAvailable: calibration.drawAvailable, players: data.players,

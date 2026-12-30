@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, asc, desc, count, eq, getTableColumns, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import type { CalibrationStatus, Composition, DrawRequest, HomeSummary, Match, MatchInput, LiveMatch, LiveChange, PlayerCount, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
-import { matches, matchPlayers, players, ratingHistory, seasons, settings, openingCohorts, liveActions } from '../db/schema.js';
+import { matches, matchPlayers, players, playerCreations, ratingHistory, seasons, settings, openingCohorts, liveActions } from '../db/schema.js';
 import { evaluate, expectedGoals, model, strength } from './rating.js';
 import { DomainError, MatchConflict, PlayerConflict, countedScore, hiredIds, historicalLineups, validateCounts, validateComposition, validateHiredKeepers, validateMatch } from './validation.js';
 import { suggestDraw } from './draw.js';
@@ -55,6 +55,8 @@ function sameCounts(expected: PlayerCount[], current: PlayerCount[]) {
 export class Management {
   constructor(private db: Database, private approvedCalibrationVersion?: string,
     private today = () => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date())) {}
+
+  currentSeason() { return Math.max(2027, Number(this.today().slice(0, 4))); }
 
   prepareHistory() {
     return this.db.transaction(() => {
@@ -165,10 +167,24 @@ export class Management {
     return estimates;
   }
 
-  savePlayer(input: PlayerInput) {
-    const { opening } = this.replay();
-    const rating = opening[input.hired || input.positions.includes('goleiro') ? 'keeper' : 'line'];
-    return playerView(this.db.insert(players).values({ ...input, rating }).returning().get());
+  savePlayer(input: PlayerInput, requestKey?: string) {
+    return this.db.transaction(() => {
+      const creationHash = requestKey && createHash('sha256').update(JSON.stringify(input)).digest('hex');
+      if (requestKey) {
+        const previous = this.db.select().from(playerCreations).where(eq(playerCreations.requestKey, requestKey)).get();
+        if (previous) {
+          if (previous.creationHash !== creationHash) {
+            throw new PlayerConflict('O jogador #' + previous.playerId + ' já foi criado com outros dados. Confira o cadastro salvo antes de editar.');
+          }
+          return playerView(this.db.select().from(players).where(eq(players.id, previous.playerId)).get()!);
+        }
+      }
+      const { opening } = this.replay();
+      const rating = opening[input.hired || input.positions.includes('goleiro') ? 'keeper' : 'line'];
+      const player = this.db.insert(players).values({ ...input, rating }).returning().get();
+      if (requestKey && creationHash) this.db.insert(playerCreations).values({ requestKey, playerId: player.id, creationHash }).run();
+      return playerView(player);
+    }, { behavior: 'immediate' });
   }
 
   seasons() {
@@ -369,6 +385,28 @@ export class Management {
       drawAvailable: validMatches >= model.calibrationGames && calibration.drawAvailable, players: [...seeded.values()] };
   }
 
+  reviewOpenings(id: number, revision: number, activeIds: number[] | null) {
+    return this.db.transaction(() => {
+      const match = this.match(id);
+      if (match.revision !== revision || !match.openingReview || match.status !== 'finalized') {
+        throw new MatchConflict('A conferência não está disponível nesta versão. Reabra a partida salva.');
+      }
+      // null confirma as amostras originais. A lista corrigida vem da cópia histórica.
+      if (activeIds !== null) {
+        const registered = new Set(this.db.select({ id: players.id }).from(players).all().map(p => p.id));
+        if (new Set(activeIds).size !== activeIds.length || activeIds.some(player => !registered.has(player))) {
+          throw new DomainError('Informe IDs de jogadores cadastrados, sem repetições.');
+        }
+        const updated = this.db.update(openingCohorts).set({ activeIds, sourceDate: match.date })
+          .where(eq(openingCohorts.matchId, id)).run();
+        if (!updated.changes) throw new DomainError('Nenhuma amostra de estreia encontrada.');
+        this.replay(undefined, true);
+      }
+      this.db.update(matches).set({ openingReview: false, revision: revision + 1 }).where(eq(matches.id, id)).run();
+      return this.match(id);
+    });
+  }
+
   cancelMatch(id: number, revision: number, cancellation: string, counts: PlayerCount[], expectedLiveRevision = 0) {
     return this.db.transaction(() => {
       const previous = this.match(id);
@@ -474,6 +512,7 @@ export class Management {
       const values = { ...normalized, revision, liveCounts, liveRevision: keepLive ? previous?.liveRevision ?? 0 : 0,
         historicalLineups: keepLive ? previous?.historicalLineups ?? null : null,
         historyReview: keepLive && !!previous?.historyReview,
+        openingReview: !rescheduled && !!previous?.openingReview,
         requestKey: previous ? previous.requestKey : normalized.requestKey, season };
       const saved = id === undefined ? this.db.insert(matches).values({ ...values, creationHash }).returning().get() :
         this.db.update(matches).set(values).where(eq(matches.id, id)).returning().get()!;

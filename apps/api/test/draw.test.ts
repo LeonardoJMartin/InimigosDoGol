@@ -163,7 +163,7 @@ describe('Sugestão inteligente', () => {
       const saved = management.saveMatch(record, confirmed.id);
       expect(saved.ratings).toHaveLength(14);
       expect(saved.result?.composition.B.players).toHaveLength(8);
-      expect(statistics(management.players(), management.matches(), 'all').players.find((player) => player.id === 1)?.statistics.games).toBe(1);
+      expect(statistics(management.players(), management.matches(), 'all', management.currentSeason()).players.find((player) => player.id === 1)?.statistics.games).toBe(1);
       expect(management.saveMatch(record, confirmed.id).ratings).toHaveLength(14);
       const invalid = { ...planned, A: team([1, 2, 3, 4, 5]), B: team([6, 7, 8, 9, 10, 11, 12]) };
       expect(management.preview('2027-03-01', invalid).strength.A.complete).toBe(false);
@@ -205,7 +205,7 @@ describe('Sugestão inteligente', () => {
       match.result.participants[0] = { player: 1, sides: ['A', 'B'], reference: 'A', role: 'keeper' };
       match.result.keepers = (['A', 'B'] as const).map((side) => ({ player: 1, side, minutes: 30, full: false }));
       historicalMatch(db, management, match);
-      expect(statistics(management.players(), management.matches(), 2027).trophyMetrics.get(1)?.lineGames).toBe(0);
+      expect(statistics(management.players(), management.matches(), 2027, management.currentSeason()).trophyMetrics.get(1)?.lineGames).toBe(0);
       const first = await management.calibration();
       expect(first.validMatches).toBe(1);
       expect(first.metrics.balanced.count).toBe(1);
@@ -305,7 +305,7 @@ describe('Sugestão inteligente', () => {
     expect(() => management.draw({ ...draw, date: '2027-01-05' })).toThrow(/anteriores/);
     const newPlayer = management.savePlayer({ ...registration(athletes[0]!), name: 'Convidado sintético' });
     expect(newPlayer.rating).not.toBe(50);
-    expect(statistics(management.players(), management.matches(), 'all').players.find((player) => player.id === newPlayer.id)?.statistics.rating).toBe(newPlayer.rating);
+    expect(statistics(management.players(), management.matches(), 'all', management.currentSeason()).players.find((player) => player.id === newPlayer.id)?.statistics.rating).toBe(newPlayer.rating);
     const newComposition = { ...composition, A: team([1, 2, 3, 4, newPlayer.id]) };
     const saved = management.saveMatch(input(newComposition, '2027-01-20'));
     expect(saved.ratings.find((rating) => rating.player === newPlayer.id)?.before).toBe(newPlayer.rating);

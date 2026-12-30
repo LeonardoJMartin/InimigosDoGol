@@ -357,6 +357,22 @@ describe('Gestão e reprocessamento', () => {
     expect(moved).toMatchObject({ historicalLineups: null, result: null });
   });
 
+  it.each([true, false])('mantém o formato do 0 × 0 com atuação parcial até a remarcação (contador = %s)', (counted) => {
+    const partial: Result = { ...result(), score: { A: 0, B: 0 }, goals: [], ...(counted && { counts: [] }),
+      keepers: [{ side: 'A', player: 1, full: false, minutes: 30 }] };
+    const game = historicalMatch(database, management, { ...match(), status: 'finalized', result: partial });
+    const changed = { ...partial, counts: counted ? undefined : [] };
+    const save = (status: MatchInput['status']) => management.saveMatch({ ...match(), status, result: changed }, game.id);
+    expect(() => save('finalized')).toThrow(/formato de registro/);
+    expect(management.match(game.id)).toEqual(game);
+    management.cancelMatch(game.id, game.revision, '', []);
+    for (const status of ['draft', 'confirmed', 'finalized'] as const) expect(() => save(status)).toThrow(/formato de registro/);
+    const restored = management.saveMatch({ ...match(), status: 'finalized', result: partial }, game.id);
+    expect(restored.ratings).toEqual(game.ratings);
+    management.cancelMatch(game.id, restored.revision, '', []);
+    expect(management.saveMatch({ ...match('2027-02-12'), resetResult: true }, game.id).result).toBeNull();
+  });
+
   it('não apaga uma atuação parcial histórica ao limpar o resultado sem remarcar um 0 × 0', () => {
     const partial = { ...result(), score: { A: 0, B: 0 }, goals: [], keepers: [{ side: 'A' as const, player: 1, full: false, minutes: 30 }] };
     const game = historicalMatch(database, management, { ...match(), status: 'finalized', result: partial });
@@ -662,12 +678,22 @@ describe('Autenticação administrativa', () => {
       expect(login.statusCode, login.body).toBe(200);
       const cookie = login.cookies.map((c) => c.name + '=' + c.value).join('; ');
       const session = { ...headers, cookie };
-      expect((await app.inject({ method: 'POST', url: '/api/admin/players', headers: session, payload: player })).statusCode).toBe(201);
+      const createPlayer = (payload: object) => app.inject({ method: 'POST', url: '/api/admin/players', headers: session, payload });
+      expect((await createPlayer(player)).statusCode).toBe(400);
+      const registration = { ...player, requestKey: '597b8227-96a3-47c4-a85c-13897006ed41' };
+      const created = await createPlayer(registration);
+      expect(created.statusCode).toBe(201);
+      expect(created.json()).not.toHaveProperty('creationHash');
+      expect(created.json()).not.toHaveProperty('requestKey');
+      expect((await createPlayer(registration)).json().id).toBe(1);
+      expect((await createPlayer({ ...registration, nickname: 'Outro' })).statusCode).toBe(409);
       expect((await app.inject({ url: '/api/admin/players', headers: session })).json()).toHaveLength(1);
       const edit = (payload: object) => app.inject({ method: 'PUT', url: '/api/admin/players/1', headers: session, payload });
       expect((await edit(player)).statusCode).toBe(400);
       expect((await edit({ ...player, revision: 0, active: false })).json()).toMatchObject({ active: false, revision: 1 });
       expect((await edit({ ...player, revision: 0, nickname: 'Outro' })).statusCode).toBe(409);
+      expect((await createPlayer(registration)).json()).toMatchObject({ id: 1, revision: 1, active: false });
+      expect((await createPlayer({ ...player, requestKey: '9c75089b-93c3-4212-90b4-2100db52241a' })).json().id).toBe(2);
       expect((await app.inject({ url: '/api/admin/players', headers: session })).json()[0])
         .toMatchObject({ active: false, nickname: '', revision: 1 });
       const draft = { date: '2027-02-02', status: 'draft', selected: [], planned: { format: 4, A: team([]), B: team([]) }, result: null, cancellation: '' };

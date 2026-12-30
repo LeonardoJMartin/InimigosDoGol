@@ -178,6 +178,11 @@ function automaticRoles(result: Result, saved?: Match): Result {
   const { composition, keepers } = result;
   const partial = keepers.filter((entry) => !entry.full);
   const old = previous?.keepers.filter((entry) => !entry.full) ?? [];
+  // Mesmo num 0 × 0, só o registro por eventos permite medir períodos parciais.
+  if (previous && old.length && (!provisional || partial.length)) {
+    require((previous.counts === undefined) === (result.counts === undefined),
+      'Preserve o formato de registro dos gols para manter a avaliação dos períodos históricos.');
+  }
   // Antes da finalização, permite excluir lançamentos antigos, sem criar, duplicar
   // ou alterar os períodos mantidos. Cada linha original só pode ser usada uma vez.
   let retained = 0;

@@ -140,6 +140,7 @@ export interface PublishedLineup { composition: Composition; strength: MatchStre
 export interface Match extends MatchInput {
   historicalLineups?: { planned: Composition; effective: Composition } | null;
   historyReview?: boolean;
+  openingReview?: boolean;
   id: number;
   revision: number;
   season: number;

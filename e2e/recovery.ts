@@ -163,7 +163,7 @@ export async function exerciseConflicts(page: Page, admin: string, source: Match
   expect(await (await page.request.get(endpoint)).json()).toMatchObject({ date: '2029-10-02', liveCounts: [] });
 
   const guest = await (await page.request.post(api + '/players', { headers, data: {
-    name: 'Convidado ' + match.id, nickname: '', positions: [], photo: '', active: true, hired: false,
+    requestKey: randomUUID(), name: 'Convidado ' + match.id, nickname: '', positions: [], photo: '', active: true, hired: false,
   } })).json() as Player;
   const draft = await (await page.request.get(endpoint)).json() as Match;
   const { date: savedDate, planned, selected: rosterIds, revision: currentRevision } = draft;

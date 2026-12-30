@@ -27,6 +27,28 @@ function editingRoster(players: Player[], historical?: Composition) {
   return players.map((p) => p.hired && group.has(p.id) ? { ...p, hired: false } : p);
 }
 
+function OpeningReview({ match, disabled, onReview }: {
+  match: Match; disabled: boolean; onReview: (activeIds: number[] | null) => void;
+}) {
+  const [ids, setIds] = useState('');
+  const samples = match.ratings.filter(row => row.openingActiveIds);
+  const valid = /^\s*[1-9]\d*(\s*,\s*[1-9]\d*)*\s*$/.test(ids);
+  return <fieldset className="event-card" disabled={disabled}>
+    <legend>Conferir amostras de estreia</legend>
+    <p>Uma remarcação antiga pode ter mantido os atletas ativos da data anterior. Compare as listas com o backup da data do jogo. As amostras atuais continuam em uso.</p>
+    {samples.map(row => <p key={row.player}>Estreante #{row.player} · IDs ativos {row.openingActiveIds!.join(', ') || 'nenhum'}</p>)}
+    {!samples.length && <p>Esta partida não usa uma média de estreia no cálculo atual.</p>}
+    {match.status !== 'finalized' ? <p>Conclua a recuperação do resultado para conferir as amostras ou remarque com limpeza.</p> : <>
+      <Button variant="outline" onClick={() => onReview(null)}>Confirmar amostras salvas</Button>
+      <details><summary>Corrigir com a lista do backup</summary>
+        <label>IDs de todos os jogadores ativos na data do jogo, separados por vírgulas
+          <input value={ids} onChange={e => setIds(e.target.value)} placeholder="1, 2, 3" /></label>
+        <Button disabled={!valid} onClick={() => onReview(ids.split(',').map(Number))}>Substituir todas as amostras desta partida</Button>
+      </details>
+    </>}
+  </fieldset>;
+}
+
 export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const [players, setPlayers] = useState<Player[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
@@ -127,6 +149,21 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   // o conteúdo correspondente à revisão salva.
   const needsReopen = id !== undefined && form.revision === undefined;
   const blocked = pending || needsReopen;
+  async function reviewOpenings(activeIds: number[] | null) {
+    if (blocked || !id) return;
+    const action = activeIds === null ? 'Confirmar as amostras salvas' :
+      'Usar os IDs ' + activeIds.join(', ') + ' em todas as estreias desta partida e recalcular os ratings';
+    if (!window.confirm(action + ' na partida #' + id + '? As edições não salvas serão descartadas.')) return;
+    setPending(true); setError(''); setSuccess('');
+    try {
+      const updated = await api<Match>('admin/matches/' + id + '/review-openings', 'POST', { revision: form.revision, activeIds });
+      setMatches(current => current.map(match => match.id === updated.id ? updated : match));
+      open(updated);
+      setSuccess('Amostras de estreia conferidas.');
+      await refresh();
+    } catch (failure) { setError(message(failure)); }
+    finally { setPending(false); }
+  }
   async function reduceDraftCount(match: Match, side: Side, player: number, field: CountField) {
     if (blocked || !window.confirm('Diminuir este contador na partida salva? A correção será gravada imediatamente.')) return;
     setPending(true); setError(''); setSuccess('');
@@ -210,6 +247,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
           {match.status === 'finalized' && match.result && <span>Placar {formatMatchScore(match.result)}</span>}
           {match.status === 'cancelled' && <span>{match.cancellation || 'Sem motivo informado'}</span>}
           {match.historyReview && <span>Conferir histórico</span>}
+          {match.openingReview && <span>Conferir amostras de estreia</span>}
         </button>)}</div>
         {!visible.length && <p className="muted">Nenhuma partida registrada nesta temporada.</p>}
       </Card>
@@ -221,6 +259,8 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
           Confira a partida em uma cópia anterior do banco antes de salvar. A escalação usa o cadastro atual.</p>}
         {needsReopen && <p className="form-error">Há alterações de outra tela. Reabra a partida salva para continuar.</p>}
         {id !== undefined && <Button variant="outline" disabled={pending} onClick={() => void reopen()}>Reabrir partida salva</Button>}
+        {saved?.openingReview && <OpeningReview key={editSession} match={saved} disabled={blocked || dateChanged}
+          onReview={(ids) => void reviewOpenings(ids)} />}
         <label>Data local<input type="date" min="2027-01-01" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value, resetResult: undefined })} /></label>
         <p className="muted">Temporada {form.date.slice(0, 4) || '—'}. Altere a data para remarcar o mesmo registro.</p>
         {rescheduling && <label className="check-label"><input type="checkbox" checked={form.resetResult ?? false}
