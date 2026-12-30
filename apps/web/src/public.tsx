@@ -38,7 +38,8 @@ function PublicApp() {
   if (visible) navigation.push(trophyItem);
   return <SpaceContent items={navigation} pages={{
     '/': <PublicHome items={navigation} lineupKey={lineupKey} />, '/escalacao': <LineupsPage lineupKey={lineupKey} />, '/ranking': <RankingsPage />,
-    '/jogadores': <PublicPlayersPage showTrophies={visible} />, '/partidas': <PublicMatchesPage />, '/trofeus': <TrophiesPage />, '/ao-vivo': <LivePage live={live} />,
+    '/jogadores': <PublicPlayersPage showTrophies={visible} />, '/partidas': <PublicMatchesPage lineupKey={lineupKey} />,
+    '/trofeus': <TrophiesPage />, '/ao-vivo': <LivePage live={live} />,
   }} />;
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><PublicApp /></BrowserRouter></StrictMode>);

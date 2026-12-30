@@ -45,6 +45,15 @@ publish_release() (
     data=/var/lib/inimigos-do-gol/production.sqlite
     previous=$(readlink -f "$base/current")
     if [[ "$previous" == "$release" ]]; then
+        verify_manifest "$stage" "$sha" || { echo 'Manifesto ou pacotes divergentes do CI.' >&2; exit 1; }
+        if [[ ! -f "$release/.publication-checksums" ]]; then
+            echo 'A versão ativa não tem manifesto para conferir os artefatos.' >&2
+            exit 1
+        fi
+        cmp -s "$stage/release-manifest.txt" "$release/.publication-checksums" || {
+            echo 'O SHA está ativo com outro manifesto. Confira a execução e os pacotes do CI.' >&2
+            exit 1
+        }
         if verify_active_release "$base" "$release" && verify_shared_services >/dev/null; then
             echo 'Versao ja ativa e verificacoes aprovadas; nenhuma nova migracao.'
             exit 0

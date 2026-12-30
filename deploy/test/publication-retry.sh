@@ -86,11 +86,44 @@ done
 [[ "$failed" == 0 ]] || exit 1
 echo 'OK REV-7 — disponibilidade antes e depois da troca'
 
-publish_release /idg-test-no-artifacts "$sha" "$base"
-inactive_service=inimigos-do-gol.service expect_failure publish_release /idg-test-no-artifacts "$sha" "$base"
-inactive_service=inimigos-do-gol-backup.timer expect_failure publish_release /idg-test-no-artifacts "$sha" "$base"
-health_body='{"status":"unavailable"}' expect_failure publish_release /idg-test-no-artifacts "$sha" "$base"
-public_available=no expect_failure publish_release /idg-test-no-artifacts "$sha" "$base"
-admin_status=500 expect_failure publish_release /idg-test-no-artifacts "$sha" "$base"
-inactive_service=myfinances-cd-tunnel.service expect_failure publish_release /idg-test-no-artifacts "$sha" "$base"
-shared_status=503 expect_failure publish_release /idg-test-no-artifacts "$sha" "$base"
+base=$(mktemp -d)
+trap 'rm -rf -- "$base"' EXIT
+stage="$base/stage"
+record="$base/releases/$sha/.publication-checksums"
+mkdir -p "$stage" "$base/releases/$sha"
+write_manifest() {
+    local name digest
+    printf 'commit %s\nrun %s 1\n' "$sha" "$1"
+    for name in api-linux-x64.zip web-public.zip web-admin.zip; do
+        printf 'pacote %s' "$1" > "$stage/$name"
+        digest=$(sha256sum --binary "$stage/$name")
+        printf '%s  %s\n' "${digest:0:64}" "$name"
+    done
+}
+write_manifest 41 > "$record"
+cp "$record" "$stage/release-manifest.txt"
+retry() { publish_release "$stage" "$sha" "$base"; }
+retry
+inactive_service=inimigos-do-gol.service expect_failure retry
+inactive_service=inimigos-do-gol-backup.timer expect_failure retry
+health_body='{"status":"unavailable"}' expect_failure retry
+public_available=no expect_failure retry
+admin_status=500 expect_failure retry
+inactive_service=myfinances-cd-tunnel.service expect_failure retry
+shared_status=503 expect_failure retry
+
+write_manifest 42 > "$stage/release-manifest.txt"
+verify_manifest "$stage" "$sha"
+if cmp -s "$record" "$stage/release-manifest.txt"; then exit 3; fi
+if retry; then
+    echo 'R339-I aceitou a execução 42 com os pacotes da execução 41 ativos' >&2
+    exit 1
+fi
+cp "$stage/release-manifest.txt" "$record"
+retry
+printf 'divergente' >> "$stage/web-admin.zip"
+expect_failure retry
+write_manifest 42 > "$stage/release-manifest.txt"
+rm -- "$record"
+expect_failure retry
+echo 'OK R339-I — repetição exige pacotes verificados e manifesto ativo idêntico'

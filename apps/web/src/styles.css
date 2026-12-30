@@ -286,7 +286,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ring); outline-
 .trophy-grid .ranking-list small { font-size: .7rem; color: var(--muted-foreground); }
 @media (max-width: 680px) { .public-marker { min-height: 44px; } .ranking-list li { grid-template-columns: 1.8rem minmax(0, 1fr) auto; gap: .4rem; } .ranking-name { grid-template-columns: 1.8rem minmax(0, 1fr); gap: .4rem; } .public-score { font-size: .82rem; } }
 .counter-teams { display: grid; gap: 1rem; min-width: 0; }
-.counter-team { min-width: 0; border: 1px solid var(--border); border-radius: .6rem; padding: .65rem; display: grid; gap: .5rem; }
+.counter-team { container-type: inline-size; min-width: 0; border: 1px solid var(--border); border-radius: .6rem; padding: .65rem; display: grid; gap: .5rem; }
 .counter-team h3 { overflow-wrap: anywhere; }
 .counter-grid { display: grid; grid-template-columns: minmax(0,1fr) repeat(3,minmax(0,auto)); align-items: center; gap: .4rem; font-size: .8rem; }
 .counter-grid > span { text-align: center; font-weight: 600; overflow-wrap: anywhere; }
@@ -301,4 +301,11 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--ring); outline-
   .counter-grid > span:first-child { display: none; }
   .counter-player > strong { grid-column: 1/-1; border-top: 1px solid var(--border); padding-top: .5rem; }
   .counter-step button { min-width: 32px; min-height: 44px; }
+}
+/* Em cartões estreitos, cada contador editável tem sua própria linha. */
+@container (max-width: 19rem) {
+  .counter-grid:has(button) { grid-template-columns: minmax(0, 1fr); }
+  .counter-grid:has(button) > span { display: none; }
+  .counter-step:has(button)::before { content: attr(data-label); margin-right: auto; }
+  .counter-step button { min-width: 44px; min-height: 44px; }
 }

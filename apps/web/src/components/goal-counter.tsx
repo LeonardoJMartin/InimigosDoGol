@@ -49,7 +49,7 @@ export function GoalCounter({ composition, counts, players, names = defaultTeamN
         const row = counts.find((entry) => entry.side === side && entry.player === id) ?? empty(side, id);
         return <div className="counter-player" key={id}>
           <strong>{name}</strong>
-          {fields.map(({ field, label }) => <div className="counter-step" key={field}>
+          {fields.map(({ field, label }) => <div className="counter-step" key={field} data-label={label}>
             {onAdjust && <Button variant="outline" disabled={pending || !canAdjust(side, id, field, -1)} aria-label={'Diminuir ' + label.toLowerCase() + ' de ' + name + ' (' + names[side] + ')'} onClick={() => onAdjust(side, id, field, -1)}>−</Button>}
             <span aria-label={label + ' de ' + name}>{row[field]}</span>
             {onAdjust && !reduceOnly && <Button variant="outline" disabled={pending || !canAdjust(side, id, field, 1)} aria-label={'Aumentar ' + label.toLowerCase() + ' de ' + name + ' (' + names[side] + ')'} onClick={() => onAdjust(side, id, field, 1)}>+</Button>}

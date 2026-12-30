@@ -154,7 +154,7 @@ function validateResult(result: Result, selected: number[]) {
     for (const side of sides) require(entry.sides.includes(side) === result.composition[side].players.includes(entry.player), 'Vínculos efetivos inconsistentes.');
   }
 
-  const keepers = effectiveKeepers(result);
+  const keepers = result.keepers;
   require(unique(keepers.map((entry) => entry.side + ':' + entry.player)), 'Atuação no gol duplicada.');
   for (const side of sides) {
     const team = result.composition[side];
@@ -178,7 +178,7 @@ function validateResult(result: Result, selected: number[]) {
   if (result.counts) {
     require(result.goals.length === 0, 'Use somente o contador ou os eventos de gol.');
     validateCounts(result.counts, result.composition, result.score);
-    return { ...result, keepers };
+    return result;
   }
   for (const goal of result.goals) {
     require(belongs(goal.author, goalSide(goal)), 'Autor incompatível com o time do gol.');
@@ -187,10 +187,11 @@ function validateResult(result: Result, selected: number[]) {
     require(goal.concededBy === null || keepers.some((entry) => entry.player === goal.concededBy && entry.side === opposite(goal.side)), 'Goleiro que sofreu o gol não possui atuação no gol adversário.');
   }
   for (const side of sides) require(result.goals.filter((goal) => goal.side === side).length === result.score[side], 'Placar não corresponde aos eventos do time ' + side);
-  return { ...result, keepers };
+  return result;
 }
 
 const rating = z.number().min(0).max(100);
+export const storedEstimate = z.object({ year: z.number().int().min(2027).max(9999), rating });
 const completeTeam = z.object({ line: rating, keeper: rating, total: rating, complete: z.literal(true) });
 export const storedStrength = z.object({ A: completeTeam, B: completeTeam, difference: rating });
 export const storedRating = z.object({ player: id, before: rating, after: rating, appearances: id });
@@ -238,6 +239,15 @@ export function validatePublication(value: unknown) {
   const roster = publication.ratings.map(row => row.id);
   require(unique(roster) && publication.version === publication.parameters.version, 'Publicação inconsistente.');
   validateComposition(publication.composition, roster, true, false, publication.version);
+  const { strength, parameters: { weights } } = publication;
+  // Use os pesos da divulgação e tolere apenas ruído de ponto flutuante.
+  for (const side of sides) {
+    const { line, keeper, total } = strength[side];
+    require(Math.abs(total - (weights.line * line + weights.goalkeeper * keeper)) <= 1e-12,
+      'Força publicada incompatível com os componentes do time ' + side + '.');
+  }
+  require(Math.abs(strength.difference - Math.abs(strength.A.total - strength.B.total)) <= 1e-12,
+    'Diferença incompatível com as forças publicadas.');
   return publication;
 }
 
@@ -340,7 +350,9 @@ export function validateMatch(input: MatchInput, players: Map<number, Player>, p
   }
   if (input.status === 'finalized') {
     require(input.result, 'Registre o resultado antes de finalizar.');
-    return { ...input, result: validateResult(input.result, input.selected) };
+    // Só o formulário pode omitir as atuações integrais. O recálculo usa a lista gravada.
+    const result = { ...input.result, keepers: effectiveKeepers(input.result) };
+    return { ...input, result: validateResult(result, input.selected) };
   }
   if (input.result) {
     const result = input.result;

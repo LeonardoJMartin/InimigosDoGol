@@ -278,8 +278,8 @@ function PublicMatchCard({ match, data }: { match: PublicMatch; data: PublicSeas
     </>}
   </Card>;
 }
-export function PublicMatchesPage() {
-  return <PublicData title="Partidas">{(data) => {
+export function PublicMatchesPage({ lineupKey }: { lineupKey: string }) {
+  return <PublicData title="Partidas" lineupKey={lineupKey}>{(data) => {
     const matches = data.matches.filter((match) => match.status === 'finalized' || match.status === 'cancelled').reverse();
     return <div className="public-stack">{matches.length ? matches.map((match) => <PublicMatchCard key={match.id} match={match} data={data} />) : <Empty>Nenhuma partida finalizada ou cancelada divulgada no período.</Empty>}</div>;
   }}</PublicData>;

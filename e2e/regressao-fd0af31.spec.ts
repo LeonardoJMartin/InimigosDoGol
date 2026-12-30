@@ -31,6 +31,64 @@ const draft = { id: 1, revision: 0, liveRevision: 0, season: 2027, date, status:
   selected: players.map(p => p.id), planned: composition, result: null, ratings: [], cancellation: '' };
 
 for (const trigger of ['foco', 'menu', 'placar'] as const) {
+  test('R339-G atualiza o histórico de partidas por ' + trigger, async ({ page }) => {
+    let updated = false;
+    const live = { ...draft, composition, players, counts: [] };
+    const played = { ...result, score: { A: 1, B: 0 }, counts: [{ side: 'A', player: 2, goals: 1, assists: 0, ownGoals: 0 }] };
+    await page.route('**/api/public/live', route => route.fulfill({ json: !updated && trigger === 'placar' ? [live] : [] }));
+    await page.route('**/api/public/season*', route => route.fulfill({ json: {
+      season: 2027, seasons: [2027], players, matches: updated ? [{ id: 1, date, status: 'finalized', played }] : [],
+    } }));
+    await page.goto(localOrigin(ports.public) + '/partidas');
+    const nav = page.getByRole('navigation');
+    if (trigger === 'placar') await expect(nav.getByText('Placar ao vivo')).toBeVisible();
+    await expect(page.getByText(/Nenhuma partida finalizada/)).toBeVisible();
+    updated = true;
+    if (trigger === 'foco') await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    if (trigger === 'menu') await nav.getByRole('link', { name: 'Partidas' }).click();
+    if (trigger === 'placar') await expect(nav.getByText('Placar ao vivo')).toHaveCount(0, { timeout: 7000 });
+    await expect(page.locator('#partida-1 .public-score')).toContainText('1 × 0', { timeout: 2500 });
+  });
+}
+
+test('R339-H separa os alvos do placar a 320 px e lança o gol junto à borda', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await mockAdmin(page);
+  const counts = [
+    { player: 1, side: 'A', goals: 1, assists: 1, ownGoals: 1 },
+    { player: 2, side: 'A', goals: 11, assists: 0, ownGoals: 0 },
+  ];
+  const live = { ...draft, status: 'confirmed', composition, players, counts };
+  const actions: unknown[] = [];
+  await page.route('**/api/admin/live', route => route.fulfill({ json: [live] }));
+  await page.route('**/api/admin/live/1', route => {
+    actions.push(route.request().postDataJSON());
+    return route.fulfill({ json: live });
+  });
+  await page.goto(admin + '/ao-vivo');
+  const plus = page.getByRole('button', { name: /^Aumentar gols de Atleta 1 / });
+  await expect(plus).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Diminuir assistências de Atleta 1 / })).toBeEnabled();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await plus.scrollIntoViewIfNeeded();
+  const hits = await page.locator('.counter-grid').first().evaluate(grid => {
+    const buttons = [...grid.querySelectorAll('button')];
+    return buttons.filter((button, index) => {
+      const a = button.getBoundingClientRect();
+      return buttons.slice(index + 1).some(other => {
+        const b = other.getBoundingClientRect();
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      });
+    }).map(button => button.ariaLabel);
+  });
+  expect.soft(hits).toEqual([]);
+  const box = (await plus.boundingBox())!;
+  await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
+  await expect.poll(() => actions.length).toBe(1);
+  expect(actions[0]).toMatchObject({ player: 1, field: 'goals', delta: 1 });
+});
+
+for (const trigger of ['foco', 'menu', 'placar'] as const) {
   test('REV-1 atualiza cancelamento na escalação por ' + trigger, async ({ page }) => {
     let cancelled = false;
     const live = { ...draft, composition, players, counts: [] };

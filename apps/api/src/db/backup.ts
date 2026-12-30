@@ -7,7 +7,7 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import type { RatingSnapshot } from '@idg/shared';
 import { model, type RatingState, RatingTimeline } from '../domain/rating.js';
 import { migrationsFolder } from './migrations.js';
-import { matchDate, matchRevision, matchSchema, playerSchema, storedLineups, storedModel, storedRating, storedResultSchema, storedStrength,
+import { matchDate, matchRevision, matchSchema, playerSchema, storedEstimate, storedLineups, storedModel, storedRating, storedResultSchema, storedStrength,
   validatePublication, validateStoredLiveCounts, validateStoredPlan, validateStoredResult } from '../domain/validation.js';
 
 function verifySchema(db: Database.Database) {
@@ -76,15 +76,27 @@ function verifyHistory(db: Database.Database, version: number) {
   checkJson('rating_history', [], ['snapshot']);
   if (version >= 9) checkJson('opening_cohorts', ['active_ids'], []);
 
-  const roster = db.prepare<[], { id: number; positions: string; rating: number; appearances: number }>(
-    'SELECT id, positions, rating, appearances FROM players').all();
+  const roster = db.prepare<[], { id: number; positions: string; rating: number; appearances: number; revision: number }>(
+    `SELECT id, positions, rating, appearances, ${version >= 8 ? 'revision' : '0'} AS revision FROM players`).all();
   const registered = new Set(roster.map(player => player.id));
-  for (const { id, positions } of roster) {
+  for (const { id, positions, revision } of roster) {
+    if (!matchRevision.safeParse(revision).success) {
+      throw new Error('Revisão inválida no cadastro do jogador #' + id + '.');
+    }
     if (!playerSchema.shape.positions.safeParse(JSON.parse(positions)).success) {
       throw new Error('Posições inválidas no cadastro do jogador #' + id + '.');
     }
   }
-  function checkSample(ids: unknown, matchId: number) {
+  if (version >= 12) {
+    const estimates = db.prepare<[], { player_id: number; year: number; rating: number }>(
+      'SELECT player_id, year, rating FROM newcomer_estimates');
+    for (const estimate of estimates.iterate()) {
+      if (!storedEstimate.safeParse(estimate).success) {
+        throw new Error('Estimativa anual inválida para o jogador #' + estimate.player_id + '.');
+      }
+    }
+  }
+  function checkSample(ids: unknown, matchId: number): asserts ids is number[] {
     if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
         ids.some(id => !Number.isSafeInteger(id) || id <= 0 || !registered.has(id))) {
       throw new Error('Amostra de estreia inválida na partida #' + matchId + '.');
@@ -94,6 +106,8 @@ function verifyHistory(db: Database.Database, version: number) {
     const samples = db.prepare<[], { match_id: number; active_ids: string }>('SELECT match_id, active_ids FROM opening_cohorts');
     for (const row of samples.iterate()) checkSample(JSON.parse(row.active_ids), row.match_id);
   }
+  const datedSample = version >= 10 ? db.prepare<[number, number, string], string>(
+    'SELECT active_ids FROM opening_cohorts WHERE match_id=? AND player_id=? AND source_date=?').pluck() : undefined;
   const links = db.prepare<[number], { player_id: number }>('SELECT player_id FROM match_players WHERE match_id = ?');
   const matches = db.prepare<[], {
     id: number; date: string; season: number; status: string; selected: string; planned: string; result: string | null;
@@ -121,7 +135,8 @@ function verifyHistory(db: Database.Database, version: number) {
     if (!matchRevision.safeParse(match.revision).success || !matchRevision.safeParse(match.liveRevision).success) {
       throw new Error('Revisão inválida na partida #' + match.id + '.');
     }
-    if (match.openingRoster !== null) checkSample(JSON.parse(match.openingRoster), match.id);
+    const openingRoster = match.openingRoster === null ? null : JSON.parse(match.openingRoster);
+    if (openingRoster !== null) checkSample(openingRoster, match.id);
     const selected: number[] = JSON.parse(match.selected);
     const linked = new Set(links.all(match.id).map(row => row.player_id));
     if (selected.length !== linked.size || selected.some(id => !registered.has(id) || !linked.has(id))) {
@@ -132,7 +147,10 @@ function verifyHistory(db: Database.Database, version: number) {
     try {
       if (confirmed || match.published !== null || match.lastPublished !== null) {
         latest = validatePublication(match.published && JSON.parse(match.published));
-        if (match.lastPublished !== match.published) {
+        // A 0013 preenche a coluna criada vazia pela 0003. Até lá, confira a
+        // divulgação herdada contra a data e a escalação confirmada abaixo.
+        const inherited = version < 13 && match.lastPublished === null;
+        if (!inherited && match.lastPublished !== match.published) {
           latest = validatePublication(match.lastPublished && JSON.parse(match.lastPublished));
         }
       }
@@ -185,7 +203,15 @@ function verifyHistory(db: Database.Database, version: number) {
       const previous = lastRating.get(row.player_id);
       const appearances = (previous?.appearances ?? 0) + 1;
       const snapshot = JSON.parse(row.snapshot);
-      if (snapshot.openingActiveIds !== undefined) checkSample(snapshot.openingActiveIds, match.id);
+      if (snapshot.openingActiveIds !== undefined) {
+        checkSample(snapshot.openingActiveIds, match.id);
+        // Mesma precedência de Management.replay. A ordem dos ativos não altera a média.
+        const individual = datedSample?.get(match.id, row.player_id, match.date);
+        const sample = individual === undefined ? openingRoster : JSON.parse(individual);
+        if (sample !== null && !isDeepStrictEqual(new Set(sample), new Set(snapshot.openingActiveIds))) {
+          throw new Error('Amostra de estreia divergente na partida #' + match.id + ' para o jogador #' + row.player_id + '.');
+        }
+      }
       const parsed = storedRating.safeParse(snapshot);
       if (!parsed.success || parsed.data.player !== row.player_id || !remaining.delete(row.player_id) ||
           parsed.data.appearances !== appearances || (previous && previous.rating !== parsed.data.before)) {
