@@ -43,7 +43,7 @@ A revisão das alterações sobre `c15dc6c` identificou quatro falhas na recuper
 | 5 | Calibração e liberação da escalação inteligente | Modelo 1.2.1 em produção. Coleta em 0 de 10 partidas válidas. Calibração e liberação pendentes |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
-**Produção em 30/12/2026** — Às 15h25 de Brasília, a VPS Oracle passou a executar a [versão `2090bbb`](#publicação-de-2090bbb-em-30-de-dezembro-de-2026), com nove correções de restauração, placar, histórico público e publicação.
+**Produção em 30/12/2026** — Às 16h30 de Brasília, a VPS Oracle passou a executar a [versão `a3574dd`](#publicação-de-a3574dd-em-30-de-dezembro-de-2026), com sete correções de restauração, atualização das consultas públicas, histórico de goleiros e publicação.
 
 A coleta começará com a primeira partida da temporada de 2027. A ativação do sorteio inteligente dependerá de pelo menos dez partidas realizadas e finalizadas, 4 × 4 ou 5 × 5, e da validação do algoritmo. Semanas sem jogo e cancelamentos poderão estender o período de coleta.
 
@@ -348,6 +348,16 @@ O [CI nº 39](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/5280
 **QA aprovado em produção** — O Chromium concluiu 20 navegações por HTTPS em computador e celular emulado. Os 48 arquivos servidos coincidiram com o CI. A gestão exigiu login e as rotas entre domínios retornaram 404. A API respondeu à verificação de saúde. Caddy, MyFinances e o túnel mantiveram os mesmos processos, com HTTP 403 no MyFinances antes e depois. A API passou de 63,5 para 108,5 MiB de RSS e a memória disponível de 505 para 444 MiB. As versões instaladas passaram de 596 para 745 MiB. Os dados ocuparam 176 KiB e o disco manteve 35 GiB livres.
 
 **QA aprovado em restauração isolada** — A API instalada passou nos testes de login, cadastro repetido sem duplicação, prévia, confirmação, finalização, correção e logout. Uma edição desatualizada recebeu HTTP 409 e o acesso após logout recebeu HTTP 401. As 100 consultas públicas refletiram o placar de 2 × 0 e o autor corrigido. O processo atingiu 183,7 MiB de RSS. A cópia com dados sintéticos passou em `verify-restore` com inventário `a4-j25-p1` e foi descartada. A nova verificação de produção confirmou `a3-j17-p0`.
+
+### Publicação de a3574dd em 30 de dezembro de 2026
+
+O [registro das sete regressões](docs/regressao-b129470.md) descreve os testes que falharam em `b129470` e passaram no [commit `a3574dd`](https://github.com/LeonardoJMartin/InimigosDoGol/commit/a3574ddbc82228483a3bd848fb847b2ecb4005fa). O [CI nº 42](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/52822637521) aprovou a primeira tentativa com 162 testes Vitest, 62 testes Playwright, quatro testes de publicação e validação do pacote Linux. Os hashes dos quatro ZIPs coincidiram com os do GitHub. A Oracle validou as migrações em uma cópia e substituiu `2090bbb` às 19h30 UTC. O manifesto ativo coincidiu com o da execução 52822637521, tentativa 1.
+
+**Dados e recuperação** — O banco e as cópias `daily-20261230T192523Z.sqlite`, `pre-deploy-20261230T193027Z-a3574ddbc82228483a3bd848fb847b2ecb4005fa.sqlite` e `daily-20261230T193124Z.sqlite` passaram em `verify-restore` com três administradores, 17 jogadores e nenhuma partida. Os três backups tiveram o mesmo SHA-256 das cópias das 16h42 e 18h25 UTC. A verificação da cópia externa consta na publicação anterior. O agendamento diário permanece ativo.
+
+**QA aprovado em produção** — Os 48 arquivos dos dois domínios coincidiram com os artefatos do CI. O Chromium concluiu 20 navegações por HTTPS em computador e celular emulado. A gestão exigiu autenticação, as rotas cruzadas retornaram 404 e a API respondeu à verificação de saúde. Caddy, MyFinances e o túnel mantiveram os mesmos processos. O MyFinances respondeu HTTP 403 antes e depois. O RSS da API passou de 75,1 para 96,9 MiB e a memória disponível de 517 para 457 MiB. As versões instaladas passaram de 745 para 894 MiB. Os dados ocuparam 176 KiB e o disco manteve 35 GiB livres.
+
+**QA aprovado em restauração isolada** — A API instalada passou nos testes de login, cadastro repetido sem duplicação, prévia, finalização, correção e logout. Uma edição desatualizada recebeu HTTP 409 e o acesso após logout recebeu HTTP 401. As 100 consultas públicas confirmaram o resultado de 2 × 0 e os dois gols do autor corrigido. O pico de RSS foi de 162,4 MiB. A cópia com dados sintéticos passou na verificação de restauração com inventário `a4-j25-p1` e foi descartada. A nova verificação de produção confirmou `a3-j17-p0`.
 
 ## Etapa 6 — Evolução e fechamento anual
 
