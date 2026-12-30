@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Composition, Match, MatchInput, Player, PlayerCount, Result, Side } from '@idg/shared';
+import type { Composition, Goal, HistoricalLineups, Match, MatchInput, Player, PlayerCount, Result, Side } from '@idg/shared';
 import { effectiveKeepers, goalSide, opposite, sides } from './rating.js';
 
 const id = z.number().int().positive().safe();
@@ -11,12 +11,12 @@ const team = z.object({ players: ids, mode: z.enum(['hired', 'fixed', 'rotation'
 export const compositionSchema = z.object({ format: z.union([z.literal(4), z.literal(5)]), A: team, B: team }).strict();
 const count = z.number().int().min(0).max(200);
 const countsSchema = z.array(z.object({ side, player: id, goals: count, assists: count, ownGoals: count }).strict()).max(200);
-const matchDate = z.iso.date().refine((value) => Number(value.slice(0, 4)) >= 2027, 'A temporada inicial é 2027.');
+export const matchDate = z.iso.date().refine((value) => Number(value.slice(0, 4)) >= 2027, 'A temporada inicial é 2027.');
 export const matchRevision = z.number().int().nonnegative();
 export const countChangeSchema = z.object({ actionId: z.uuid(), revision: matchRevision, liveRevision: matchRevision, side, player: id,
   field: z.enum(['goals', 'assists', 'ownGoals']), delta: z.union([z.literal(1), z.literal(-1)]) }).strict();
 const participant = z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']) }).strict();
-const storedResultSchema = z.object({
+export const storedResultSchema = z.object({
   teamNames: z.object({ A: z.string().trim().max(60), B: z.string().trim().max(60) }).strict().optional(),
   composition: compositionSchema,
   participants: z.array(participant).max(100),
@@ -193,22 +193,43 @@ function validateResult(result: Result, selected: number[]) {
 const rating = z.number().min(0).max(100);
 const completeTeam = z.object({ line: rating, keeper: rating, total: rating, complete: z.literal(true) });
 export const storedStrength = z.object({ A: completeTeam, B: completeTeam, difference: rating });
-export const storedRating = z.object({ player: id, before: rating, after: rating });
+export const storedRating = z.object({ player: id, before: rating, after: rating, appearances: id });
+export const storedLineups = z.object({
+  planned: compositionSchema,
+  effective: compositionSchema,
+  protectedGoals: z.array(z.object({ side, concededBy: id })).max(400).optional(),
+});
+const weight = z.number().min(0).max(1);
+const strengthParameters = z.object({
+  version: z.string().min(1),
+  weights: z.object({ line: weight, goalkeeper: weight }),
+  keeperReferences: z.object({ fixed: rating, hired: rating, rotation: rating }),
+});
+// O histórico efetivo também alimenta a elegibilidade e a previsão da calibração.
+export const storedModel = strengthParameters.extend({
+  provisionalGames: z.number().int().positive(),
+  expectationScale: z.number().positive(),
+});
 // Apenas os campos utilizados da publicação, inclusive nas versões antigas do modelo.
 const publicationSchema = z.object({
   date: matchDate, composition: compositionSchema, strength: storedStrength, version: z.string().min(1),
   ratings: z.array(z.object({ id, positions: playerSchema.shape.positions, rating })),
-  parameters: z.object({
-    version: z.string().min(1),
-    weights: z.object({ line: z.number(), goalkeeper: z.number() }),
-    keeperReferences: z.object({ fixed: rating, hired: rating, rotation: rating }),
-  }),
+  parameters: strengthParameters,
 });
 
 export function validateStoredPlan(planned: unknown, selected: unknown, confirmed: boolean, publicationVersion?: string) {
   const roster = ids.parse(selected);
   require(unique(roster), 'Participantes selecionados em duplicidade.');
-  validateComposition(compositionSchema.parse(planned), roster, confirmed, false, publicationVersion);
+  const composition = compositionSchema.parse(planned);
+  validateComposition(composition, roster, confirmed, false, publicationVersion);
+  return composition;
+}
+
+export function validateStoredLiveCounts(value: unknown, planned: Composition, status: string) {
+  const counts = countsSchema.parse(value);
+  if (!counts.length) return;
+  require(status === 'draft' || status === 'confirmed', 'Partida encerrada com placar ao vivo.');
+  validateCounts(counts, planned, { A: countedScore(counts, 'A'), B: countedScore(counts, 'B') });
 }
 
 export function validatePublication(value: unknown) {
@@ -217,7 +238,7 @@ export function validatePublication(value: unknown) {
   const roster = publication.ratings.map(row => row.id);
   require(unique(roster) && publication.version === publication.parameters.version, 'Publicação inconsistente.');
   validateComposition(publication.composition, roster, true, false, publication.version);
-  return publication.version;
+  return publication;
 }
 
 // O histórico usa as atuações gravadas, inclusive períodos parciais, sem aplicar
@@ -265,9 +286,10 @@ function automaticRoles(result: Result, saved?: Match): Result {
     require(composition[entry.side].players.includes(entry.player) &&
       result.participants.some((p) => p.player === entry.player && p.sides.includes(entry.side)),
       'Preserve a participação do goleiro do período histórico.');
-    const attributed = (record: Result) => record.goals.filter((goal) =>
+    const attributed = (goals: Pick<Goal, 'side' | 'concededBy'>[]) => goals.filter((goal) =>
       goal.side === opposite(entry.side) && goal.concededBy === entry.player).length;
-    require(attributed(result) >= attributed(previous), 'Preserve os gols atribuídos ao goleiro do período histórico.');
+    const protectedGoals = saved?.historicalLineups?.protectedGoals ?? previous.goals;
+    require(attributed(result.goals) >= attributed(protectedGoals), 'Preserve os gols atribuídos ao goleiro do período histórico.');
   }
   validateFixedKeepers(composition, previous, partial);
   const participants = result.participants.map((entry) => {
@@ -280,8 +302,15 @@ function automaticRoles(result: Result, saved?: Match): Result {
 }
 
 export function historicalLineups(match: Pick<Match, 'status' | 'planned' | 'result' | 'date' | 'historicalLineups'>, date: string) {
-  if (match.status === 'finalized' && match.result) return { planned: match.planned, effective: match.result.composition };
-  return match.date === date ? match.historicalLineups : null;
+  const history: HistoricalLineups | null | undefined = match.status === 'finalized' && match.result
+    ? { planned: match.planned, effective: match.result.composition }
+    : match.date === date ? match.historicalLineups : null;
+  // Em recuperações antigas sem referência separada, proteja o que já estava salvo.
+  // Uma lista vazia também é uma referência e não deve incorporar edições provisórias.
+  if (!history || history.protectedGoals || !match.result?.keepers.some(entry => !entry.full)) return history;
+  const protectedGoals = match.result.goals.filter(goal => goal.concededBy !== null)
+    .map(({ side, concededBy }) => ({ side, concededBy }));
+  return { ...history, protectedGoals };
 }
 
 export function validateMatch(input: MatchInput, players: Map<number, Player>, previous?: Match): MatchInput {

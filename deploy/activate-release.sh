@@ -99,31 +99,44 @@ set +a
 export NODE_ENV=production
 # Até a primeira ativação exige provisionamento. Valide antes de parar a versão atual.
 verify_operational_database
-systemctl stop "$timer"
-# Aguarde uma eventual execução do backup sem finalizar o processo à força.
-for attempt in {1..120}; do
-  backup_state=$(systemctl show inimigos-do-gol-backup.service -p ActiveState --value)
-  case "$backup_state" in inactive|failed) break ;; esac
-  sleep 1
-done
-case "$backup_state" in
-  inactive|failed) ;;
-  *) if [[ -n "$previous" ]]; then systemctl start "$timer"; fi; exit 1 ;;
-esac
-if ! systemctl stop "$service" || [[ "$(systemctl show "$service" -p MainPID --value)" != 0 ]]; then
-  if [[ -n "$previous" ]]; then systemctl start "$timer"; fi
-  exit 1
-fi
-if [[ -n "$(ss -H -ltn 'sport = :3137')" ]]; then
-  echo 'Porta 3137 ocupada. Ativação interrompida.' >&2
-  if [[ -n "$previous" ]]; then systemctl start "$timer"; fi
-  exit 1
-fi
 snapshot="$backup_dir/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$1.sqlite"
-if ! run_api "$release/api/dist/db/backup-cli.js" backup "$snapshot"; then
-  if [[ -n "$previous" ]]; then systemctl start "$service" "$timer"; fi
-  exit 1
-fi
+(
+  # Antes da migração, só é preciso retomar os serviços que foram interrompidos.
+  resume_timer=no
+  resume_api=no
+  timer_state=$(systemctl show "$timer" -p ActiveState --value)
+  case "$timer_state" in
+    active|activating|reloading) resume_timer=yes ;;
+    inactive|failed) ;;
+    *) echo 'Estado do timer de backup indefinido. Ativação interrompida.' >&2; exit 1 ;;
+  esac
+  resume_before_migration() {
+    local status=$?
+    if [[ "$resume_api" == yes ]]; then systemctl start "$service" || status=2; fi
+    if [[ "$resume_timer" == yes ]]; then systemctl start "$timer" || status=2; fi
+    exit "$status"
+  }
+  trap resume_before_migration EXIT
+  systemctl stop "$timer"
+  # Aguarde uma eventual execução do backup sem finalizar o processo à força.
+  for attempt in {1..120}; do
+    backup_state=$(systemctl show inimigos-do-gol-backup.service -p ActiveState --value)
+    case "$backup_state" in inactive|failed) break ;; esac
+    sleep 1
+  done
+  [[ "$backup_state" == inactive || "$backup_state" == failed ]]
+  systemctl stop "$service"
+  if [[ -n "$previous" ]]; then resume_api=yes; fi
+  [[ "$(systemctl show "$service" -p MainPID --value)" == 0 ]]
+  listeners=$(ss -H -ltn 'sport = :3137')
+  if [[ -n "$listeners" ]]; then
+    resume_api=no
+    echo 'Porta 3137 ocupada. API parada. Libere a porta e reinicie a versão anterior.' >&2
+    exit 1
+  fi
+  run_api "$release/api/dist/db/backup-cli.js" backup "$snapshot"
+  trap - EXIT
+)
 
 activate_candidate
 echo "Versão $1 ativa."

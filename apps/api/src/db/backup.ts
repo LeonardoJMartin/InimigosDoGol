@@ -1,10 +1,12 @@
 import { chmodSync, existsSync, linkSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import Database from 'better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { migrationsFolder } from './migrations.js';
-import { storedRating, storedStrength, validatePublication, validateStoredPlan, validateStoredResult } from '../domain/validation.js';
+import { matchDate, storedLineups, storedModel, storedRating, storedResultSchema, storedStrength,
+  validatePublication, validateStoredLiveCounts, validateStoredPlan, validateStoredResult } from '../domain/validation.js';
 
 function verifySchema(db: Database.Database) {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drizzle_migrations'").get()) {
@@ -60,33 +62,62 @@ function verifyHistory(db: Database.Database, version: number) {
   checkJson('rating_history', [], ['snapshot']);
   if (version >= 9) checkJson('opening_cohorts', ['active_ids'], []);
   const matches = db.prepare<[], {
-    id: number; status: string; selected: string; planned: string; result: string | null;
-    published: string | null; lastPublished: string | null; strength: string | null;
-  }>(`SELECT id, status, selected, planned, result, published, effective_strength AS strength,
+    id: number; date: string; season: number; status: string; selected: string; planned: string; result: string | null;
+    liveCounts: string; historicalLineups: string | null;
+    published: string | null; lastPublished: string | null; strength: string | null; model: string | null;
+  }>(`SELECT id, date, season, status, selected, planned, result, published, model, effective_strength AS strength,
+      ${version >= 5 ? 'live_counts' : "'[]'"} AS liveCounts,
+      ${version >= 10 ? 'historical_lineups' : 'NULL'} AS historicalLineups,
       ${version >= 3 ? 'last_published' : 'published'} AS lastPublished FROM matches ORDER BY date, id`);
   const ratings = db.prepare<[number], { player_id: number; snapshot: string }>(
     'SELECT player_id, snapshot FROM rating_history WHERE match_id = ?');
-  const lastRating = new Map<number, number>();
+  const lastRating = new Map<number, { rating: number; appearances: number }>();
   for (const match of matches.iterate()) {
+    if (!matchDate.safeParse(match.date).success || Number(match.date.slice(0, 4)) !== match.season) {
+      throw new Error('Data ou temporada inválida na partida #' + match.id + '.');
+    }
     const selected = JSON.parse(match.selected);
     const confirmed = match.status === 'confirmed';
-    let publicationVersion;
+    let latest;
     try {
       if (confirmed || match.published !== null || match.lastPublished !== null) {
-        publicationVersion = validatePublication(match.published && JSON.parse(match.published));
+        latest = validatePublication(match.published && JSON.parse(match.published));
         if (match.lastPublished !== match.published) {
-          publicationVersion = validatePublication(match.lastPublished && JSON.parse(match.lastPublished));
+          latest = validatePublication(match.lastPublished && JSON.parse(match.lastPublished));
         }
       }
     } catch (cause) {
       throw new Error('Publicação inválida na partida #' + match.id + '.', { cause });
     }
+    let planned;
     try {
-      validateStoredPlan(JSON.parse(match.planned), selected, confirmed, publicationVersion);
+      planned = validateStoredPlan(JSON.parse(match.planned), selected, confirmed, latest?.version);
     } catch (cause) {
       throw new Error('Escalação inválida na partida #' + match.id + '.', { cause });
     }
-    if (match.status !== 'finalized') continue;
+    if (confirmed && (latest?.date !== match.date || !isDeepStrictEqual(latest.composition, planned))) {
+      throw new Error('Última publicação divergente da escalação confirmada na partida #' + match.id + '.');
+    }
+    try {
+      validateStoredLiveCounts(JSON.parse(match.liveCounts), planned, match.status);
+    } catch (cause) {
+      throw new Error('Placar ao vivo inválido na partida #' + match.id + '.', { cause });
+    }
+    if (match.historicalLineups !== null && !storedLineups.safeParse(JSON.parse(match.historicalLineups)).success) {
+      throw new Error('Histórico de escalações inválido na partida #' + match.id + '.');
+    }
+    const evaluations = ratings.all(match.id);
+    if (match.status !== 'finalized') {
+      if (evaluations.length) throw new Error('Avaliações em partida não finalizada #' + match.id + '.');
+      // O editor precisa da estrutura, mas permite placar e autoria ainda incompletos.
+      if (match.result !== null && !storedResultSchema.safeParse(JSON.parse(match.result)).success) {
+        throw new Error('Resultado em preparação inválido na partida #' + match.id + '.');
+      }
+      continue;
+    }
+    if (!storedModel.safeParse(match.model && JSON.parse(match.model)).success) {
+      throw new Error('Modelo efetivo inválido na partida #' + match.id + '.');
+    }
     if (!storedStrength.safeParse(match.strength && JSON.parse(match.strength)).success) {
       throw new Error('Força efetiva inválida na partida #' + match.id + '.');
     }
@@ -97,19 +128,26 @@ function verifyHistory(db: Database.Database, version: number) {
       throw new Error('Resultado inválido na partida #' + match.id + '.', { cause });
     }
     const remaining = new Set(result.participants.map(p => p.player));
-    for (const row of ratings.all(match.id)) {
+    for (const row of evaluations) {
+      const previous = lastRating.get(row.player_id);
+      const appearances = (previous?.appearances ?? 0) + 1;
       const parsed = storedRating.safeParse(JSON.parse(row.snapshot));
       if (!parsed.success || parsed.data.player !== row.player_id || !remaining.delete(row.player_id) ||
-          (lastRating.has(row.player_id) && lastRating.get(row.player_id) !== parsed.data.before)) {
+          parsed.data.appearances !== appearances || (previous && previous.rating !== parsed.data.before)) {
         throw new Error('Inconsistência nas avaliações da partida #' + match.id + '.');
       }
-      lastRating.set(row.player_id, parsed.data.after);
+      lastRating.set(row.player_id, { rating: parsed.data.after, appearances });
     }
     if (remaining.size) throw new Error('Faltam avaliações na partida #' + match.id + '.');
   }
   // Use a mesma precisão do motor ao comparar o encerramento com o cadastro.
-  for (const { id, rating } of db.prepare<[], { id: number; rating: number }>('SELECT id, rating FROM players').iterate()) {
-    if (lastRating.has(id) && lastRating.get(id) !== rating) {
+  const roster = db.prepare<[], { id: number; rating: number; appearances: number }>('SELECT id, rating, appearances FROM players');
+  for (const { id, rating, appearances } of roster.iterate()) {
+    const last = lastRating.get(id);
+    if (appearances !== (last?.appearances ?? 0)) {
+      throw new Error('Participações divergentes do histórico do jogador #' + id + '.');
+    }
+    if (last && last.rating !== rating) {
       throw new Error('As avaliações não correspondem ao rating atual do jogador #' + id + '.');
     }
   }

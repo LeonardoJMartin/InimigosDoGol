@@ -128,6 +128,8 @@ Os códigos esperados nas três últimas consultas são 404, 401 e 404. Confirme
 
 O timer executa o backup via SQLite Online Backup API, inclusive enquanto a API estiver em operação. O arquivo inclui as fotos armazenadas no SQLite. Além de `integrity_check` e `foreign_key_check`, a verificação confere as migrações, tabelas, colunas, índices, referências e configuração inicial. Também verifica os campos JSON e a correspondência entre participantes e avaliações das partidas finalizadas. O comando `verify` admite uma instalação ainda sem administrador. Para restaurar dados operacionais, use `verify-restore` antes das migrações. Ele exige uma conta administrativa com credenciais e compara as contagens quando informado o inventário.
 
+A verificação também compara data e temporada, placar ao vivo e participantes, escalação confirmada e última publicação, parâmetros de força, sequência de participações e cadastro. Resultados provisórios podem ter placar incompleto, mas precisam conter os campos usados pelo editor. Se a verificação apontar uma partida ou um atleta, preserve a cópia original, confira o registro em ambiente isolado e escolha uma cópia válida antes de prosseguir. A verificação não reescreve o histórico.
+
 Guarde o inventário apresentado no log do backup ou no nome do download manual. Por exemplo, `a3-j17-p0` indica três administradores, 17 jogadores e zero partidas. Na restauração, informe as contagens esperadas da cópia escolhida. Para uma cópia antiga sem inventário, omita o argumento e confira manualmente as contagens apresentadas antes de prosseguir.
 
 ```sh

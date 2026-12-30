@@ -14,6 +14,48 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { seasonData } from '../src/public-routes.js';
 
 it.each([
+  ['QA-R5', 'resultado em preparação', /resultado.*#3/i, [
+    "UPDATE matches SET result='{}' WHERE id=3",
+    "UPDATE matches SET result=json_remove((SELECT result FROM matches WHERE id=1), '$.composition') WHERE id=3",
+    "UPDATE matches SET result=json_remove((SELECT result FROM matches WHERE id=1), '$.keepers') WHERE id=3",
+  ]],
+  ['QA-H1', 'referência de gols protegidos', /histórico.*#3/i, [
+    `UPDATE matches SET historical_lineups=json_object('planned',json(planned),'effective',json(planned),
+      'protectedGoals',json('{}')) WHERE id=3`,
+  ]],
+  ['QA-R3', 'modelo efetivo', /modelo.*#1/i, [
+    "UPDATE matches SET model=json_remove(model, '$.weights') WHERE id=1",
+    "UPDATE matches SET model=json_remove(model, '$.keeperReferences.fixed') WHERE id=1",
+    "UPDATE matches SET model=json_remove(model, '$.provisionalGames') WHERE id=1",
+    "UPDATE matches SET model=json_set(model, '$.expectationScale', 0) WHERE id=1",
+    'UPDATE matches SET model=NULL WHERE id=1',
+  ]],
+  ['QA-R7', 'avaliações fora das partidas válidas', /avaliações|participações/i, [
+    "UPDATE matches SET status='cancelled' WHERE id=1",
+    "UPDATE matches SET status='draft' WHERE id=1",
+    'UPDATE players SET appearances=0 WHERE id=1',
+  ]],
+  ['QA-R1', 'temporada e data', /temporada.*#1/i, [
+    'UPDATE matches SET season=2028 WHERE id=1',
+    "UPDATE matches SET date='2027-02-29' WHERE id=1",
+  ]],
+  ['QA-R2', 'placar ao vivo', /placar.*#2/i, [
+    ...['goals', 'assists', 'ownGoals'].map(field =>
+      `UPDATE matches SET live_counts=json_set(live_counts, '$[0].${field}', -1) WHERE id=2`),
+    "UPDATE matches SET live_counts=json_set(live_counts, '$[0].player', 5) WHERE id=2",
+    "UPDATE matches SET live_counts=json_insert(live_counts, '$[#]', json_extract(live_counts,'$[0]')) WHERE id=2",
+    "UPDATE matches SET live_counts=json_set(live_counts, '$[0].assists', 1) WHERE id=2",
+    "UPDATE matches SET live_counts=json_set(live_counts, '$[0].goals', 201) WHERE id=2",
+  ]],
+  ['QA-R4', 'progressão de participações', /avaliações.*#1/i, [
+    "UPDATE rating_history SET snapshot=json_remove(snapshot, '$.appearances') WHERE player_id=1",
+    "UPDATE rating_history SET snapshot=json_set(snapshot, '$.appearances', 2) WHERE player_id=1",
+    "UPDATE rating_history SET snapshot=json_set(snapshot, '$.appearances', 1.5) WHERE player_id=1",
+  ]],
+  ['QA-R6', 'coerência da última publicação', /publicação.*#2/i, [
+    "UPDATE matches SET planned=json_set(planned, '$.A.players[0]', 5, '$.B.players[0]', 1) WHERE id=2",
+    "UPDATE matches SET last_published=json_set(last_published, '$.date', '2027-02-02') WHERE id=2",
+  ]],
   ['R1', 'escalação confirmada', /escalação/i, [
     "UPDATE matches SET planned='{}' WHERE id=2",
     "UPDATE matches SET planned=json_remove(planned, '$.A.players[0]') WHERE id=2",
@@ -51,7 +93,9 @@ it.each([
       counts: [], goals: [], keepers: [], participants: (['A', 'B'] as const).flatMap(side =>
         planned[side].players.map(player => ({ player, role: 'line' as const, reference: side, sides: [side] }))) } });
     service.saveMatch({ ...game, status: 'confirmed', result: null });
-    service.saveMatch({ ...game, status: 'draft', planned: { ...planned, B: team([]) }, result: null });
+    service.saveMatch({ ...game, date: '2028-01-01', status: 'draft', planned: { ...planned, B: team([]) }, result: null });
+    service.changeLiveCount(2, { revision: 0, liveRevision: 0, actionId: crypto.randomUUID(),
+      side: 'A', player: 1, field: 'goals', delta: 1 });
     const verify = () => verifyConnection(database.sqlite, { restore: true, expectedInventory: 'a1-j8-p3' });
     expect(verify()).toBe('a1-j8-p3');
     for (const statement of mutations) {
@@ -60,6 +104,19 @@ it.each([
       expect.soft(verify, statement).toThrow(error);
       database.sqlite.exec('ROLLBACK TO defect; RELEASE defect');
     }
+    expect(verify()).toBe('a1-j8-p3');
+    // A preparação pode ter placar ainda sem autoria e o cancelamento é recuperável.
+    const incomplete = { ...service.match(1).result!, score: { A: 2, B: 1 } };
+    service.saveMatch({ ...game, date: '2028-01-01', status: 'draft', result: incomplete }, 3, 0);
+    service.cancelMatch(1, 0, '', []);
+    // A primeira publicação pode divergir da última. Uma preparação conserva o placar.
+    service.saveMatch({ ...game, date: '2027-02-02', status: 'confirmed', result: null, resetResult: true,
+      resetCounts: service.match(2).liveCounts, expectedLiveRevision: 1 }, 2, 0);
+    expect(verify()).toBe('a1-j8-p3');
+    service.changeLiveCount(2, { revision: 1, liveRevision: 0, actionId: crypto.randomUUID(),
+      side: 'A', player: 1, field: 'goals', delta: 1 });
+    service.saveMatch({ ...game, date: '2027-02-02', status: 'draft', result: null,
+      planned: { ...planned, B: team([]) } }, 2, 1);
     expect(verify()).toBe('a1-j8-p3');
   } finally {
     database.sqlite.close();

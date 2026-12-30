@@ -50,8 +50,10 @@ function PlayerSelect({ label, value, ids, players, onChange, emptyLabel = 'Sele
   </select></label>;
 }
 
+type KeeperHistory = { keepers: Result['keepers']; goals: Pick<Goal, 'side' | 'concededBy'>[] };
+
 function LegacyGoals({ result, players, historicalResult, onChange }: {
-  result: Result; players: Player[]; historicalResult?: Result | null; onChange: (result: Result) => void;
+  result: Result; players: Player[]; historicalResult?: KeeperHistory | null; onChange: (result: Result) => void;
 }) {
   const teamNames = teamNamesFor(result);
   function update(index: number, goal: Goal) {
@@ -62,7 +64,7 @@ function LegacyGoals({ result, players, historicalResult, onChange }: {
     {result.goals.map((goal, index) => {
       const team = result.composition[goal.own ? opposite(goal.side) : goal.side];
       const defendingSide = opposite(goal.side);
-      const attributed = (record: Result) => record.goals.filter((other) =>
+      const attributed = (record: KeeperHistory) => record.goals.filter((other) =>
         other.side === goal.side && other.concededBy === goal.concededBy).length;
       const preserve = historicalResult?.keepers.some((entry) =>
         !entry.full && entry.side === defendingSide && entry.player === goal.concededBy)
@@ -93,7 +95,7 @@ function LegacyGoals({ result, players, historicalResult, onChange }: {
 }
 
 export function ResultEditor({ result, selected, players, historicalResult, onChange }: {
-  result: Result; historicalResult?: Result | null; selected: number[]; players: Player[]; onChange: (result: Result) => void;
+  result: Result; historicalResult?: KeeperHistory | null; selected: number[]; players: Player[]; onChange: (result: Result) => void;
 }) {
   const provisional = !historicalResult;
   const [removedParticipants, setRemovedParticipants] = useState<Participation[]>([]);

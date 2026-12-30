@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { check, integer, real, sqliteTable, text, primaryKey } from 'drizzle-orm/sqlite-core';
-import type { Composition, MatchStatus, MatchStrength, PublishedLineup, Position, PlayerCount, RatingModel, RatingSnapshot, Result } from '@idg/shared';
+import type { Composition, HistoricalLineups, MatchStatus, MatchStrength, PublishedLineup, Position, PlayerCount, RatingModel, RatingSnapshot, Result } from '@idg/shared';
 
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),
@@ -76,7 +76,7 @@ export const matches = sqliteTable('matches', {
   status: text('status').$type<MatchStatus>().notNull(),
   selected: text('selected', { mode: 'json' }).$type<number[]>().notNull(),
   planned: text('planned', { mode: 'json' }).$type<Composition>().notNull(),
-  historicalLineups: text('historical_lineups', { mode: 'json' }).$type<{ planned: Composition; effective: Composition }>(),
+  historicalLineups: text('historical_lineups', { mode: 'json' }).$type<HistoricalLineups>(),
   historyReview: integer('history_review', { mode: 'boolean' }).notNull().default(false),
   openingReview: integer('opening_review', { mode: 'boolean' }).notNull().default(false),
   openingRoster: text('opening_roster', { mode: 'json' }).$type<number[]>(),

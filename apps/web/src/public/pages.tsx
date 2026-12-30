@@ -99,6 +99,10 @@ function Pitch({ composition, data, preferences, teamNames = defaultTeamNames }:
   })}</div>;
 }
 function Strength({ strength, model, teamNames = defaultTeamNames }: { strength: MatchStrength; model: RatingModel; teamNames?: TeamNames }) {
+  if (![model?.weights?.line, model?.weights?.goalkeeper, model?.keeperReferences?.fixed,
+    model?.keeperReferences?.hired, model?.keeperReferences?.rotation].every(Number.isFinite)) {
+    return <p className="muted">Parâmetros de força indisponíveis para esta partida.</p>;
+  }
   const line = model.weights.line;
   const keeper = model.weights.goalkeeper;
   return <section className="strength-panel"><div className="row strength-row">

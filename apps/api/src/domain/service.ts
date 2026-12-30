@@ -553,7 +553,7 @@ export class Management {
       }
       const revision = previous ? previous.revision + 1 : 0;
       const values = { ...normalized, revision, liveCounts, liveRevision: keepLive ? previous?.liveRevision ?? 0 : 0,
-        historicalLineups: keepLive ? previous?.historicalLineups ?? null : null,
+        historicalLineups: keepLive && previous ? historicalLineups(previous, normalized.date) ?? null : null,
         historyReview: keepLive && !!previous?.historyReview,
         openingReview: !rescheduled && !!previous?.openingReview,
         openingRoster: rescheduled ? null : firstFinalization ? roster.filter(p => p.active).map(p => p.id).sort((a, b) => a - b) : undefined,

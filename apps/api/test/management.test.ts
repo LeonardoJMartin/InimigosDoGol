@@ -365,6 +365,45 @@ describe('Gestão e reprocessamento', () => {
     expect(restarted.saveMatch(original, first.id, reopened.revision).ratings).toEqual(first.ratings);
   });
 
+  it.each(['draft', 'confirmed'] as const)('QA-H1 desfaz apenas a atribuição provisória após salvar em %s', (status) => {
+    const rotation = { ...composition, B: team([5, 6, 7, 8]) };
+    const original = result(rotation);
+    original.keepers.push({ side: 'B', player: 5, full: false, minutes: 30 });
+    const game = match(undefined, rotation);
+    const first = historicalMatch(database, management, { ...game, status: 'finalized', result: original });
+    const cancelled = management.cancelMatch(first.id, first.revision, '', []);
+    const changed = structuredClone(original);
+    changed.goals[0]!.concededBy = 5;
+    const saved = management.saveMatch({ ...game, status, result: changed }, first.id, cancelled.revision);
+    const reopened = management.cancelMatch(first.id, saved.revision, '', []);
+    const restarted = new Management(database.db, undefined, () => '2028-12-31');
+    expect(restarted.match(first.id).result?.goals[0]?.concededBy).toBe(5);
+    const restore = () => restarted.saveMatch({ ...game, status: 'finalized', result: original }, first.id, reopened.revision);
+    expect(restore).not.toThrow();
+    expect(restarted.match(first.id).result).toEqual(first.result);
+    expect(restarted.match(first.id).ratings).toEqual(first.ratings);
+  });
+
+  it('QA-H1 conserva a atribuição antiga e permite desfazer a nova em uma recuperação anterior à atualização', () => {
+    const rotation = { ...composition, B: team([5, 6, 7, 8]) };
+    const original = result(rotation);
+    original.keepers.push({ side: 'B', player: 5, full: false, minutes: 30 });
+    original.goals.push({ ...original.goals[0]!, concededBy: 5 });
+    original.score.A++;
+    const game = match(undefined, rotation);
+    const first = historicalMatch(database, management, { ...game, status: 'finalized', result: original });
+    const cancelled = management.cancelMatch(first.id, first.revision, '', []);
+    database.sqlite.prepare("UPDATE matches SET historical_lineups=json_remove(historical_lineups,'$.protectedGoals') WHERE id=?").run(first.id);
+    const edited = structuredClone(original);
+    edited.goals[0]!.concededBy = 5;
+    const saved = management.saveMatch({ ...game, result: edited }, first.id, cancelled.revision);
+    const restore = (result: Result) => management.saveMatch({ ...game, status: 'finalized', result }, first.id, saved.revision);
+    expect(() => restore({ ...original, goals: original.goals.map(goal => ({ ...goal, concededBy: null })) }))
+      .toThrow(/gols atribuídos/);
+    expect(() => restore(original)).not.toThrow();
+    expect(management.match(first.id).result).toEqual(first.result);
+  });
+
   it.each(['draft', 'confirmed'] as const)('protege o período e o gol atribuído após cancelar e reabrir em %s', (status) => {
     const rotation = { ...composition, B: team([5, 6, 7, 8]) };
     const partial = result(rotation);

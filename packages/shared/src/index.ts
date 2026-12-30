@@ -137,8 +137,13 @@ export interface RatingSnapshot {
   keeperByMode?: Record<KeeperMode, number>;
 }
 export interface PublishedLineup { composition: Composition; strength: MatchStrength; version: string; date: string; ratings: Player[]; parameters: RatingModel }
+export interface HistoricalLineups {
+  planned: Composition;
+  effective: Composition;
+  protectedGoals?: Pick<Goal, 'side' | 'concededBy'>[];
+}
 export interface Match extends MatchInput {
-  historicalLineups?: { planned: Composition; effective: Composition } | null;
+  historicalLineups?: HistoricalLineups | null;
   historyReview?: boolean;
   openingReview?: boolean;
   id: number;

@@ -27,6 +27,47 @@ async function mockAdmin(page: Page, matches: unknown[] = []) {
   });
 }
 
+const draft = { id: 1, revision: 0, liveRevision: 0, season: 2027, date, status: 'draft',
+  selected: players.map(p => p.id), planned: composition, result: null, ratings: [], cancellation: '' };
+
+test('QA-R5 isola uma preparação sem composição do resultado na gestão', async ({ page }) => {
+  await mockAdmin(page, [draft, { ...draft, id: 2, result: {} }]);
+  await page.goto(admin + '/partidas');
+  await expect(page.locator('.history-item').filter({ hasText: '#1' })).toBeEnabled({ timeout: 2500 });
+  await expect(page.locator('.history-item').filter({ hasText: '#2' })).toBeDisabled();
+  await page.locator('.history-item').filter({ hasText: '#1' }).click();
+  await expect(page.getByRole('button', { name: 'Salvar preparação' })).toBeEnabled();
+});
+
+test('QA-R3 mantém o placar público quando faltam pesos históricos', async ({ page }) => {
+  await page.route('**/api/public/season*', async route => {
+    const data = await (await route.fetch()).json();
+    const force = { total: 50, line: 50, keeper: 50, complete: true };
+    const matches = [{ id: 1, date, status: 'finalized', played: result,
+      effectiveStrength: { A: force, B: force, difference: 0 }, model: { ...data.model, weights: undefined } }];
+    await route.fulfill({ json: { ...data, matches, players } });
+  });
+  await page.goto(localOrigin(ports.public) + '/partidas');
+  await expect(page.locator('.public-score')).toContainText('0 × 0', { timeout: 2500 });
+  await page.getByRole('button', { name: 'Ver detalhes' }).click();
+  await expect(page.getByText(/Parâmetros de força indisponíveis/)).toBeVisible();
+});
+
+test('QA-H1 permite desfazer a atribuição salva só na preparação', async ({ page }) => {
+  const partial = { ...result, counts: undefined, score: { A: 1, B: 0 },
+    goals: [{ side: 'A', author: 2, assist: null, own: false, concededBy: 5 }],
+    keepers: [...result.keepers, { side: 'B', player: 5, full: false, minutes: 30 }] };
+  await mockAdmin(page, [{ ...draft, result: partial,
+    historicalLineups: { planned: composition, effective: composition, protectedGoals: [] } }]);
+  await page.goto(admin + '/partidas');
+  await page.locator('.history-item').click();
+  const keeper = page.getByLabel('Goleiro que sofreu o gol');
+  await expect(keeper).toHaveValue('5');
+  await expect(keeper).toBeEnabled({ timeout: 1500 });
+  await keeper.selectOption('');
+  await expect(keeper).toHaveValue('');
+});
+
 for (const area of ['jogadores', 'partidas']) {
   test('I1 preserva a lista atualizada de ' + area + ' quando a primeira resposta chega por último', async ({ page }) => {
     await mockAdmin(page);

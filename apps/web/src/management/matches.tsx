@@ -247,6 +247,9 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const dateChanged = !!saved && saved.date !== form.date;
   const rescheduling = dateChanged && !final;
   const history = rescheduling ? null : saved?.historicalLineups;
+  const keeperHistory = saved?.result && (final || saved.historicalLineups)
+    ? { keepers: saved.result.keepers, goals: saved.historicalLineups?.protectedGoals ?? saved.result.goals }
+    : null;
   const withoutTeam = form.selected.filter((player) => !sides.some((side) => form.planned[side].players.includes(player))).length;
   const unassigned = form.result && unassignedResultEntries(form.result);
   const pendingEntries = !!unassigned && (unassigned.counts.length > 0 || unassigned.keepers.length > 0 ||
@@ -259,13 +262,24 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
       <Card className="management-card match-history">
         <h2>Histórico de partidas</h2><Button disabled={pending} onClick={reset}>Nova partida</Button>
         <label>Temporada<select value={year} onChange={(e) => setYear(e.target.value)}><option value="">Todas</option>{seasons.map((season) => <option key={season}>{season}</option>)}</select></label>
-        <div className="record-list">{visible.map((match) => <button type="button" disabled={pending} className={'history-item' + (match.id === id ? ' selected' : '')} key={match.id} onClick={() => open(match)}>
-          <strong>{match.date.split('-').reverse().join('/')} · #{match.id}</strong><span>{statusLabel[match.status]} · {match.result?.composition.format ?? match.planned.format} × {match.result?.composition.format ?? match.planned.format}</span>
-          {match.status === 'finalized' && match.result && <span>Placar {formatMatchScore(match.result)}</span>}
-          {match.status === 'cancelled' && <span>{match.cancellation || 'Sem motivo informado'}</span>}
-          {match.historyReview && <span>Conferir histórico</span>}
-          {match.openingReview && <span>Conferir amostras de estreia</span>}
-        </button>)}</div>
+        <div className="record-list">{visible.map((match) => {
+          const result = match.result;
+          if (result && (!Array.isArray(result.composition?.A?.players) || !Array.isArray(result.composition?.B?.players) ||
+              !result.score || !Array.isArray(result.participants) || !Array.isArray(result.keepers) ||
+              !Array.isArray(result.goals) || (result.counts !== undefined && !Array.isArray(result.counts)))) {
+            return <button key={match.id} type="button" className="history-item" disabled>
+              <strong>Partida #{match.id}</strong> Resultado inválido. Confira a cópia de segurança.
+            </button>;
+          }
+          const format = result?.composition.format ?? match.planned.format;
+          return <button type="button" disabled={pending} className={'history-item' + (match.id === id ? ' selected' : '')} key={match.id} onClick={() => open(match)}>
+            <strong>{match.date.split('-').reverse().join('/')} · #{match.id}</strong><span>{statusLabel[match.status]} · {format} × {format}</span>
+            {match.status === 'finalized' && result && <span>Placar {formatMatchScore(result)}</span>}
+            {match.status === 'cancelled' && <span>{match.cancellation || 'Sem motivo informado'}</span>}
+            {match.historyReview && <span>Conferir histórico</span>}
+            {match.openingReview && <span>Conferir amostras de estreia</span>}
+          </button>;
+        })}</div>
         {!visible.length && <p className="muted">Nenhuma partida registrada nesta temporada.</p>}
       </Card>
       <Card className="management-card match-editor" aria-busy={pending}>
@@ -328,7 +342,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
         {form.result ? <>
           {saved && !final && !rescheduling && <Button variant="outline" disabled={blocked}
             onClick={() => void beginResult(true)}>{form.result.counts ? 'Recarregar placar ao vivo' : 'Conferir placar ao vivo'}</Button>}
-          <ResultEditor key={editSession} historicalResult={final || saved?.historicalLineups ? saved?.result : null}
+          <ResultEditor key={editSession} historicalResult={keeperHistory}
             result={form.result} selected={form.selected} players={editingRoster(players, final ? saved?.result?.composition : saved?.historicalLineups?.effective)}
             onChange={(result) => setForm({ ...form, result })} />
           <h3>Forças efetivas</h3><StrengthPanel preview={effectivePreview} teamNames={teamNamesFor(form.result)} />
