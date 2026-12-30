@@ -1,5 +1,5 @@
 import { formatRating } from '../lib/format-rating';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Composition, CountField, Match, MatchInput, MatchStatus, Player, Preview, Side } from '@idg/shared';
 import { CalibrationPanel } from './calibration';
 import { api, CreationConflict, message } from './api';
@@ -82,9 +82,18 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const effectivePreview = usePreview(form.date, actual, id, true, setError);
   const [success, setSuccess] = useState('');
   const [pending, setPending] = useState(false);
-  function refresh() {
-    return Promise.all([api<Player[]>('admin/players'), api<Match[]>('admin/matches'), api<number[]>('admin/seasons')])
-      .then(([players, matches, seasons]) => { setPlayers(players); setMatches(matches); setSeasons(seasons); });
+  const listRevision = useRef(0);
+  async function refresh() {
+    const request = ++listRevision.current;
+    try {
+      const [players, matches, seasons] = await Promise.all([
+        api<Player[]>('admin/players'), api<Match[]>('admin/matches'), api<number[]>('admin/seasons'),
+      ]);
+      if (request !== listRevision.current) return;
+      setPlayers(players); setMatches(matches); setSeasons(seasons);
+    } catch (failure) {
+      if (request === listRevision.current) throw failure;
+    }
   }
   useEffect(() => { void refresh().catch((failure: unknown) => setError(message(failure))); }, []);
   function reset() { setSaved(undefined); setForm(blank()); setError(''); setSuccess(''); }
@@ -98,6 +107,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   }
   async function reopen() {
     if (id === undefined || !window.confirm('Reabrir a versão salva e descartar as alterações deste formulário?')) return;
+    listRevision.current++;
     setPending(true); setError('');
     try {
       const [match, roster, years] = await Promise.all([

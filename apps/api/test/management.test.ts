@@ -34,6 +34,17 @@ describe('Gestão e reprocessamento', () => {
   });
   afterEach(() => database.sqlite.close());
 
+  it('I3 impede o goleiro fixo nos dois times já na prévia efetiva e preserva períodos antigos', () => {
+    const planned: Composition = { format: 4, A: team([1, 2, 3, 4], 'fixed', 1), B: team([5, 6, 7, 8]) };
+    const actual = { ...planned, B: team([5, 6, 7, 8, 1]) };
+    const input = { ...match(undefined, planned), status: 'finalized' as const, result: result(actual) };
+    expect(() => management.saveMatch(input)).toThrow(/goleiro fixo/);
+    const legacy = historicalMatch(database, management, { ...input, result: { ...input.result,
+      keepers: [{ player: 1, side: 'A', full: false, minutes: 30 }] } });
+    expect(management.preview(input.date, actual, legacy.id, true).strength).toEqual(legacy.effectiveStrength);
+    expect(() => management.preview(input.date, actual, undefined, true)).toThrow(/goleiro fixo/);
+  });
+
   it.each(['draft', 'confirmed', 'cancelled'] as const)('permite descartar uma atuação antiga em branco de %s sem alterar o histórico', (status) => {
     const original = management.saveMatch({ ...match(), status: status === 'cancelled' ? 'draft' : status });
     const blank = { player: 0, side: 'A' as const, full: false, minutes: null };

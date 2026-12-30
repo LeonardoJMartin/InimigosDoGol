@@ -5,7 +5,7 @@ import type { CalibrationStatus, Composition, DrawRequest, HomeSummary, Match, M
 import type { openDatabase } from '../db/client.js';
 import { matches, matchPlayers, players, playerCreations, ratingHistory, seasons, settings, openingCohorts, liveActions, newcomerEstimates } from '../db/schema.js';
 import { evaluate, expectedGoals, model, strength } from './rating.js';
-import { DomainError, MatchConflict, PlayerConflict, countedScore, effectiveSizeWarning, hiredIds, historicalLineups, validateCounts, validateComposition, validateHiredKeepers, validateMatch } from './validation.js';
+import { DomainError, MatchConflict, PlayerConflict, countedScore, effectiveSizeWarning, hiredIds, historicalLineups, validateCounts, validateComposition, validateFixedKeepers, validateHiredKeepers, validateMatch } from './validation.js';
 import { suggestDraw } from './draw.js';
 import { calibrationReport } from './calibration.js';
 
@@ -400,6 +400,7 @@ export class Management {
     const history = historical && historicalLineups(historical, date);
     const previous = effective ? history?.effective : history?.planned;
     validateHiredKeepers(composition, hiredIds(state, previous));
+    if (effective) validateFixedKeepers(composition, history ? historical?.result : undefined);
     const role = (player: number): Role => {
       if (effective && history && historical?.result?.keepers.some((entry) => entry.player === player && !entry.full)) {
         return historical.result.participants.find((entry) => entry.player === player)?.role ?? 'line';

@@ -69,9 +69,18 @@ export function PlayersPage() {
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  function refresh() {
-    return Promise.all([api<Player[]>('admin/players'), api<Match[]>('admin/matches'), api<RatingModel>('admin/model')])
-      .then(([players, matches, model]) => { setPlayers(players); setMatches(matches); setModel(model); });
+  const listRevision = useRef(0);
+  async function refresh() {
+    const request = ++listRevision.current;
+    try {
+      const [players, matches, model] = await Promise.all([
+        api<Player[]>('admin/players'), api<Match[]>('admin/matches'), api<RatingModel>('admin/model'),
+      ]);
+      if (request !== listRevision.current) return;
+      setPlayers(players); setMatches(matches); setModel(model);
+    } catch (failure) {
+      if (request === listRevision.current) throw failure;
+    }
   }
   useEffect(() => { void refresh().catch((error: unknown) => setError(message(error))); }, []);
   function edit(player: Player) {
@@ -83,6 +92,7 @@ export function PlayersPage() {
   function reset() { cancelRead(); setEditing(undefined); setForm(empty); setRequestKey(crypto.randomUUID()); setError(''); }
   async function reopen() {
     if (!editing || !window.confirm('Reabrir o cadastro salvo e descartar as alterações deste formulário?')) return;
+    listRevision.current++;
     setPending(true);
     try {
       const roster = await api<Player[]>('admin/players');

@@ -87,7 +87,7 @@ function Pitch({ composition, data, preferences, teamNames = defaultTeamNames }:
     return <section key={side} className="pitch-team"><h3>{teamNames[side]}</h3><p>{keeperModeLabels[team.mode]}</p>
       <div className="pitch-markers">{order.map((id, index) => {
         const player = data.players.find((p) => p.id === id);
-        const positions = preferences ? preferences[id] : player?.positions;
+        const positions = preferences?.[id];
         const position = id === team.keeper ? 'Goleiro' : crossed.includes(id) ? 'Troca de time' : index >= composition.format ? 'Reserva' :
           team.positions?.[id] || positions?.join(' / ') || 'Linha';
         return <div className="public-marker" key={id}>
@@ -242,7 +242,7 @@ function PublicMatchCard({ match, data }: { match: PublicMatch; data: PublicSeas
     {hasDetails && <><DetailsToggle expanded={expanded} controls={detailsId} onToggle={() => setExpanded((current) => !current)} />
       <div id={detailsId} className="public-details-content" hidden={!expanded}>
         <MatchDates match={match} />
-        {match.played && <><Pitch composition={match.played.composition} data={data} teamNames={teamNames} />
+        {match.played && <><Pitch composition={match.played.composition} preferences={match.lineup?.preferences} data={data} teamNames={teamNames} />
           {match.effectiveStrength && match.model && <Strength strength={match.effectiveStrength} model={match.model} teamNames={teamNames} />}
           {match.recalculatedAt && <p className="muted">Ratings recalculados em {new Date(match.recalculatedAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.</p>}
           <h3>Gols e assistências</h3>{match.played.counts ? (match.played.counts.length ? <ul className="record-list">{match.played.counts.map((row) => <li className="record" key={row.side + ':' + row.player}>

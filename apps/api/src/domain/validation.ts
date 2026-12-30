@@ -100,7 +100,10 @@ export function effectiveSizeWarning({ format, A, B }: Composition) {
   return null;
 }
 
-export function validateComposition(composition: Composition, selected: number[], complete: boolean, effective = false) {
+export function validateComposition(composition: Composition, selected: number[], complete: boolean, effective = false,
+  publicationVersion?: string) {
+  // O modelo 1.0.0 exigia times completos, mas ainda não limitava a distribuição das reservas.
+  const checkReserves = complete && !effective && publicationVersion !== '1.0.0';
   for (const side of sides) {
     const team = composition[side];
     require(unique(team.players), 'Jogador repetido no time ' + side);
@@ -110,7 +113,7 @@ export function validateComposition(composition: Composition, selected: number[]
     require(team.mode !== 'rotation' || team.keeper === null, 'Revezamento não possui goleiro fixo.');
     if (complete) {
       require(team.players.length >= composition.format, 'Time ' + side + ' possui vagas insuficientes.');
-      if (!effective) require(team.players.length <= composition.format + 2, 'Time ' + side + ' admite até dois jogadores em rodízio.');
+      if (checkReserves) require(team.players.length <= composition.format + 2, 'Time ' + side + ' admite até dois jogadores em rodízio.');
       require(team.mode === 'rotation' || team.keeper !== null, 'Defina o goleiro do time ' + side);
     }
   }
@@ -121,7 +124,7 @@ export function validateComposition(composition: Composition, selected: number[]
     const warning = effectiveSizeWarning(composition);
     if (warning) throw new DomainError(warning);
   }
-  if (complete && !effective) require(Math.abs(composition.A.players.length - composition.B.players.length) <= 1, 'Distribua o rodízio com diferença máxima de um jogador.');
+  if (checkReserves) require(Math.abs(composition.A.players.length - composition.B.players.length) <= 1, 'Distribua o rodízio com diferença máxima de um jogador.');
 }
 
 export function countedScore(counts: PlayerCount[], side: Side) {
@@ -187,10 +190,54 @@ function validateResult(result: Result, selected: number[]) {
   return { ...result, keepers };
 }
 
+const rating = z.number().min(0).max(100);
+const completeTeam = z.object({ line: rating, keeper: rating, total: rating, complete: z.literal(true) });
+export const storedStrength = z.object({ A: completeTeam, B: completeTeam, difference: rating });
+export const storedRating = z.object({ player: id, before: rating, after: rating });
+// Apenas os campos utilizados da publicação, inclusive nas versões antigas do modelo.
+const publicationSchema = z.object({
+  date: matchDate, composition: compositionSchema, strength: storedStrength, version: z.string().min(1),
+  ratings: z.array(z.object({ id, positions: playerSchema.shape.positions, rating })),
+  parameters: z.object({
+    version: z.string().min(1),
+    weights: z.object({ line: z.number(), goalkeeper: z.number() }),
+    keeperReferences: z.object({ fixed: rating, hired: rating, rotation: rating }),
+  }),
+});
+
+export function validateStoredPlan(planned: unknown, selected: unknown, confirmed: boolean, publicationVersion?: string) {
+  const roster = ids.parse(selected);
+  require(unique(roster), 'Participantes selecionados em duplicidade.');
+  validateComposition(compositionSchema.parse(planned), roster, confirmed, false, publicationVersion);
+}
+
+export function validatePublication(value: unknown) {
+  const publication = publicationSchema.parse(value);
+  // A primeira divulgação pode ter atletas diferentes da lista atual.
+  const roster = publication.ratings.map(row => row.id);
+  require(unique(roster) && publication.version === publication.parameters.version, 'Publicação inconsistente.');
+  validateComposition(publication.composition, roster, true, false, publication.version);
+  return publication.version;
+}
+
 // O histórico usa as atuações gravadas, inclusive períodos parciais, sem aplicar
 // a função do cadastro atual nem derivar novos papéis durante a restauração.
 export function validateStoredResult(result: unknown, selected: unknown) {
-  validateResult(storedResultSchema.parse(result), ids.parse(selected));
+  return validateResult(storedResultSchema.parse(result), ids.parse(selected));
+}
+
+export function validateFixedKeepers(composition: Composition, previous?: Result | null,
+  periods = previous?.keepers ?? []) {
+  for (const side of sides) {
+    const team = composition[side];
+    if (periods.some((entry) => !entry.full && entry.side === side)) {
+      require(team.mode === previous?.composition[side].mode && team.keeper === previous.composition[side].keeper,
+        'Preserve a modalidade e o goleiro do período histórico.');
+    } else if (team.keeper !== null) {
+      require(!composition[opposite(side)].players.includes(team.keeper),
+        'O goleiro fixo joga a partida integral em uma única equipe.');
+    }
+  }
 }
 
 // Somente registros anteriores à simplificação podem conservar períodos parciais.
@@ -222,16 +269,7 @@ function automaticRoles(result: Result, saved?: Match): Result {
       goal.side === opposite(entry.side) && goal.concededBy === entry.player).length;
     require(attributed(result) >= attributed(previous), 'Preserve os gols atribuídos ao goleiro do período histórico.');
   }
-  for (const side of sides) {
-    const team = composition[side];
-    if (partial.some((entry) => entry.side === side)) {
-      require(team.mode === previous?.composition[side].mode && team.keeper === previous.composition[side].keeper,
-        'Preserve a modalidade e o goleiro do período histórico.');
-    } else if (team.keeper !== null) {
-      require(!composition[opposite(side)].players.includes(team.keeper),
-        'O goleiro fixo joga a partida integral em uma única equipe.');
-    }
-  }
+  validateFixedKeepers(composition, previous, partial);
   const participants = result.participants.map((entry) => {
     const historical = partial.some((k) => k.player === entry.player);
     const fixed = sides.some((side) => composition[side].keeper === entry.player);

@@ -92,7 +92,7 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
       const positions = { ...team.positions };
       if (position) positions[id] = position;
       else delete positions[id];
-      const keeper = joining && team.keeper === null && team.mode !== 'rotation' && previous?.keeper === id
+      const keeper = joining && values.length === 1 && team.keeper === null && team.mode !== 'rotation' && previous?.keeper === id
         ? id : team.keeper;
       next[side] = { ...team, players, keeper: !joining && keeper === id ? null : keeper,
         ...(joining && hired.has(id) && { mode: 'hired', keeper: id }),

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { migrationsFolder } from './migrations.js';
-import { validateStoredResult } from '../domain/validation.js';
+import { storedRating, storedStrength, validatePublication, validateStoredPlan, validateStoredResult } from '../domain/validation.js';
 
 function verifySchema(db: Database.Database) {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drizzle_migrations'").get()) {
@@ -59,24 +59,60 @@ function verifyHistory(db: Database.Database, version: number) {
   checkJson('matches', arrays, objects);
   checkJson('rating_history', [], ['snapshot']);
   if (version >= 9) checkJson('opening_cohorts', ['active_ids'], []);
-  const finalized = db.prepare<[], { id: number; selected: string; result: string | null }>(
-    "SELECT id, selected, result FROM matches WHERE status = 'finalized'");
-  for (const match of finalized.iterate()) {
+  const matches = db.prepare<[], {
+    id: number; status: string; selected: string; planned: string; result: string | null;
+    published: string | null; lastPublished: string | null; strength: string | null;
+  }>(`SELECT id, status, selected, planned, result, published, effective_strength AS strength,
+      ${version >= 3 ? 'last_published' : 'published'} AS lastPublished FROM matches ORDER BY date, id`);
+  const ratings = db.prepare<[number], { player_id: number; snapshot: string }>(
+    'SELECT player_id, snapshot FROM rating_history WHERE match_id = ?');
+  const lastRating = new Map<number, number>();
+  for (const match of matches.iterate()) {
+    const selected = JSON.parse(match.selected);
+    const confirmed = match.status === 'confirmed';
+    let publicationVersion;
     try {
-      validateStoredResult(match.result && JSON.parse(match.result), JSON.parse(match.selected));
+      if (confirmed || match.published !== null || match.lastPublished !== null) {
+        publicationVersion = validatePublication(match.published && JSON.parse(match.published));
+        if (match.lastPublished !== match.published) {
+          publicationVersion = validatePublication(match.lastPublished && JSON.parse(match.lastPublished));
+        }
+      }
+    } catch (cause) {
+      throw new Error('Publicação inválida na partida #' + match.id + '.', { cause });
+    }
+    try {
+      validateStoredPlan(JSON.parse(match.planned), selected, confirmed, publicationVersion);
+    } catch (cause) {
+      throw new Error('Escalação inválida na partida #' + match.id + '.', { cause });
+    }
+    if (match.status !== 'finalized') continue;
+    if (!storedStrength.safeParse(match.strength && JSON.parse(match.strength)).success) {
+      throw new Error('Força efetiva inválida na partida #' + match.id + '.');
+    }
+    let result;
+    try {
+      result = validateStoredResult(match.result && JSON.parse(match.result), selected);
     } catch (cause) {
       throw new Error('Resultado inválido na partida #' + match.id + '.', { cause });
     }
+    const remaining = new Set(result.participants.map(p => p.player));
+    for (const row of ratings.all(match.id)) {
+      const parsed = storedRating.safeParse(JSON.parse(row.snapshot));
+      if (!parsed.success || parsed.data.player !== row.player_id || !remaining.delete(row.player_id) ||
+          (lastRating.has(row.player_id) && lastRating.get(row.player_id) !== parsed.data.before)) {
+        throw new Error('Inconsistência nas avaliações da partida #' + match.id + '.');
+      }
+      lastRating.set(row.player_id, parsed.data.after);
+    }
+    if (remaining.size) throw new Error('Faltam avaliações na partida #' + match.id + '.');
   }
-  // Compare os IDs nas duas direções. A contagem sozinha não detecta uma substituição.
-  if (db.prepare(`SELECT 1 FROM matches m WHERE m.status = 'finalized' AND (
-    (SELECT count(*) FROM rating_history h WHERE h.match_id = m.id) <> json_array_length(m.result, '$.participants')
-    OR (SELECT count(DISTINCT json_extract(p.value, '$.player')) FROM json_each(m.result, '$.participants') p
-      JOIN rating_history h ON h.match_id = m.id AND h.player_id = json_extract(p.value, '$.player')
-      WHERE json_type(p.value, '$.player') = 'integer' AND json_extract(h.snapshot, '$.player') = h.player_id
-        AND json_type(h.snapshot, '$.before') IN ('real','integer') AND json_type(h.snapshot, '$.after') IN ('real','integer')
-    ) <> json_array_length(m.result, '$.participants')
-  ) LIMIT 1`).get()) throw new Error('Resultado e avaliações dos participantes não correspondem.');
+  // Use a mesma precisão do motor ao comparar o encerramento com o cadastro.
+  for (const { id, rating } of db.prepare<[], { id: number; rating: number }>('SELECT id, rating FROM players').iterate()) {
+    if (lastRating.has(id) && lastRating.get(id) !== rating) {
+      throw new Error('As avaliações não correspondem ao rating atual do jogador #' + id + '.');
+    }
+  }
 }
 
 export function hasAdministrator(db: Database.Database) {
