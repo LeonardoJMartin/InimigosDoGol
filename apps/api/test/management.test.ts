@@ -34,6 +34,28 @@ describe('Gestão e reprocessamento', () => {
   });
   afterEach(() => database.sqlite.close());
 
+  it('B129-R03 corrige e recupera o período parcial de aluguel sem permitir novos períodos', () => {
+    const partial = result();
+    partial.keepers.push({ player: 5, side: 'B', full: false, minutes: 30 });
+    partial.goals[0]!.concededBy = 5;
+    const input = { ...match(), status: 'finalized' as const, result: partial };
+    const old = historicalMatch(database, management, input);
+    expect(old.result).toEqual(partial);
+    expect(() => management.saveMatch(input)).toThrow(/períodos históricos/);
+    const edit = { ...input, result: { ...partial, teamNames: { A: 'Laranja', B: 'Azul' } } };
+    expect(() => management.saveMatch(edit, old.id, old.revision)).not.toThrow();
+    const corrected = management.match(old.id);
+    expect(corrected.result).toEqual(edit.result);
+    expect(corrected.ratings).toEqual(old.ratings);
+    const stopped = management.cancelMatch(old.id, corrected.revision, '', []);
+    const draft = management.saveMatch({ ...edit, status: 'draft' }, old.id, stopped.revision);
+    const changed = { ...partial, keepers: partial.keepers.map(entry => ({ ...entry, minutes: 45 })) };
+    expect(() => management.saveMatch({ ...edit, result: changed }, old.id, draft.revision)).toThrow(/períodos históricos/);
+    const restored = management.saveMatch(edit, old.id, draft.revision);
+    expect(restored.ratings).toEqual(old.ratings);
+    expect(restored.result).toEqual(edit.result);
+  });
+
   it('I3 impede o goleiro fixo nos dois times já na prévia efetiva e preserva períodos antigos', () => {
     const planned: Composition = { format: 4, A: team([1, 2, 3, 4], 'fixed', 1), B: team([5, 6, 7, 8]) };
     const actual = { ...planned, B: team([5, 6, 7, 8, 1]) };

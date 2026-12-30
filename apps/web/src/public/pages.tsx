@@ -59,7 +59,16 @@ export function PublicData({ title, children, annual = false, admin = false, lin
     const controller = new AbortController();
     const path = (admin ? 'admin/statistics' : 'public/season') + (season ? '?season=' + encodeURIComponent(season) : '');
     void api<PublicSeason>(path, 'GET', undefined, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setState({ data, season }); })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        // Uma resposta antiga com texto binário não deve derrubar os demais perfis.
+        const players = data.players.map(player => ({
+          ...player,
+          name: typeof player.name === 'string' && player.name.trim() ? player.name : 'Jogador #' + player.id,
+          nickname: typeof player.nickname === 'string' ? player.nickname : '',
+        }));
+        setState({ data: { ...data, players }, season });
+      })
       .catch(() => { if (!controller.signal.aborted) setState({ error: 'Não foi possível carregar as informações.', season }); });
     return () => controller.abort();
   }, [season, retry, admin, refresh]);
@@ -195,9 +204,9 @@ function StatValue({ stats, metric }: { stats: PublicStatistics; metric: Metric 
   return <>{metric === 'rating' ? <>{formatRating(stats.rating)} {stats.rating !== null && stats.provisional && <small className="public-badge">Provisório</small>}</> :
     value === null ? 'Indisponível' : metric === 'pointsRate' ? points(value) + '%' : Number.isInteger(value) ? value : points(value)}</>;
 }
-export function RankingsPage() {
+export function RankingsPage({ lineupKey }: { lineupKey: string }) {
   const [metric, setMetric] = useState<RankingMetric>('goals');
-  return <PublicData title="Ranking">{(data) => {
+  return <PublicData title="Ranking" lineupKey={lineupKey}>{(data) => {
     const ranked = data.players.filter((p) => p.statistics[metric] !== null && p.statistics.games > 0)
       .sort((a, b) => (b.statistics[metric] ?? 0) - (a.statistics[metric] ?? 0) || a.name.localeCompare(b.name));
     return <div className="public-stack"><Calibration data={data} /><RatingInfo model={data.model} /><StatisticInfo />
@@ -212,10 +221,10 @@ export function RankingsPage() {
     </div>;
   }}</PublicData>;
 }
-export function PublicPlayersPage({ showTrophies }: { showTrophies: boolean }) {
+export function PublicPlayersPage({ showTrophies, lineupKey }: { showTrophies: boolean; lineupKey: string }) {
   const [search] = useSearchParams();
   const id = Number(search.get('atleta'));
-  return <PublicData key={String(Boolean(id) && showTrophies)} title="Jogadores">{(data) => {
+  return <PublicData key={String(Boolean(id) && showTrophies)} title="Jogadores" lineupKey={lineupKey}>{(data) => {
     const player = data.players.find((p) => p.id === id);
     if (id && !player) return <Empty>Jogador indisponível. <Link className="public-link" to="/jogadores">Ver jogadores</Link></Empty>;
     if (!player) return <div className="public-stack">{data.players.length ? <div className="section-grid">{data.players.map((p) =>

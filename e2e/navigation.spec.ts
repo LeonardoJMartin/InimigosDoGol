@@ -5,6 +5,53 @@ import { localOrigin, ports } from './origins';
 const publicUrl = localOrigin(ports.public);
 const adminUrl = localOrigin(ports.admin);
 
+for (const [path, trigger] of [['ranking', 'menu'], ['jogadores?atleta=1', 'foco'], ['trofeus', 'placar']] as const) {
+  test('B129-R02 atualiza ' + path + ' após finalizar por ' + trigger, async ({ page }) => {
+    let finished = false;
+    const live = [{ id: 1, revision: 1, liveRevision: 0 }];
+    await page.route('**/api/public/live', route => route.fulfill({ json: finished && trigger === 'placar' ? [] : live }));
+    await page.route('**/api/public/visibility', route => route.fulfill({ json: { trophiesPublic: true } }));
+    await page.route('**/api/public/season*', async route => {
+      const data = await (await route.fetch()).json();
+      const games = Number(finished);
+      const player = { id: 1, name: 'Atleta da rodada', positions: [], active: true, rating: 50, history: [],
+        statistics: { games, goals: games, rating: 50, recent: [] }, goalkeeper: { games: 0 } };
+      const trophy = { id: 'goleador', name: 'Goleador do Ano', unit: 'gols',
+        entries: finished ? [{ players: [1], value: 1, sample: 1, place: 1 }] : [] };
+      await route.fulfill({ json: { ...data, season: 2027, seasons: [2027], players: [player], pairs: [], matches: [],
+        validMatches: games, trophiesPublic: true, trophies: [trophy] } });
+    });
+    await page.goto(publicUrl + '/' + path);
+    const nav = page.getByRole('navigation');
+    await expect(nav.getByText('Placar ao vivo')).toBeVisible();
+    const main = page.getByRole('main');
+    const profile = main.locator('.public-stats > div').filter({ hasText: /^Partidas\d/ }).first();
+    if (trigger === 'foco') {
+      await expect(main.getByText('Conquistas na temporada')).toBeVisible();
+      await expect(profile).toHaveText('Partidas0');
+    } else await expect(main.getByText(trigger === 'menu' ? /Nenhum jogador com dados/ : 'Amostra insuficiente.')).toBeVisible();
+    finished = true;
+    if (trigger === 'menu') await nav.getByRole('link', { name: 'Ranking' }).click();
+    if (trigger === 'foco') await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    if (trigger === 'placar') await expect(nav.getByText('Placar ao vivo')).toHaveCount(0, { timeout: 8000 });
+    if (trigger === 'foco') await expect(profile).toHaveText('Partidas1');
+    else await expect(main.locator('.ranking-list')).toContainText('Atleta da rodada');
+  });
+}
+
+test('B129-R05 preserva a consulta com nome binário em um dos cadastros', async ({ page }) => {
+  const player = { positions: [], active: true, statistics: { rating: 50 } };
+  await page.route('**/api/public/season*', route => route.fulfill({ json: {
+    season: 2027, seasons: [2027], players: [
+      { ...player, id: 1, name: { type: 'Buffer', data: [65, 97] } },
+      { ...player, id: 2, name: 'Atleta íntegro' },
+    ],
+  } }));
+  await page.goto(publicUrl + '/jogadores');
+  await expect(page.getByRole('link', { name: 'Atleta íntegro' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Jogador #1' })).toBeVisible();
+});
+
 test('bloqueia cancelamento com data alterada após falha ao atualizar o histórico', async ({ page }) => {
   let created = false;
   await page.route('**/api/auth/get-session', route => route.fulfill({ json: { user: { name: 'QA' } } }));

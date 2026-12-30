@@ -11,6 +11,18 @@ verify_manifest() (
         [[ ${lines[index]} == "${hash:0:64}  $name" ]] || exit 1
         index=$((index + 1))
     done
+    # Na instalação manual, grave o manifesto só depois de validar os três ZIPs.
+    if [[ $# == 3 ]]; then
+        local record="$3/.publication-checksums"
+        [[ "$3" == /*/releases/"$2" && -d "$3" && ! -L "$3" && ! -L "$record" ]] || exit 1
+        if [[ ! -e "$record" ]]; then
+            (set -C; umask 022; cat release-manifest.txt > "$record") || exit 1
+        fi
+        [[ -f "$record" ]] && cmp -s release-manifest.txt "$record" || {
+            echo 'O manifesto da versão instalada diverge da execução informada.' >&2
+            exit 1
+        }
+    fi
     echo "Manifesto conferido: ${lines[1]}"
 )
 

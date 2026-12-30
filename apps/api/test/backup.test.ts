@@ -14,6 +14,32 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { seasonData } from '../src/public-routes.js';
 
 it.each([
+  ['B129-R01', 'rating sem participação', /rating.*#1/i, [
+    'UPDATE players SET active=0, rating=999 WHERE id=1',
+    'UPDATE players SET rating=-1 WHERE id=1',
+    "UPDATE players SET rating='inválido' WHERE id=1",
+    'UPDATE players SET keeper_rating=101 WHERE id=1',
+  ]],
+  ['B129-R04', 'vínculos do resultado em preparação', /resultado.*#3/i, [
+    ...['composition.A.players[0]', 'participants[0].player', 'counts[0].player', 'keepers[0].player',
+      'goals[0].author', 'goals[0].assist', 'goals[0].concededBy'].map(field =>
+      `UPDATE matches SET result=json_set(result, '$.${field}', 900) WHERE id=3`),
+    "UPDATE matches SET result=json_set(result,'$.composition.A.keeper',900,'$.composition.A.mode','fixed') WHERE id=3",
+  ]],
+  ['B129-R05', 'campos do cadastro', /cadastro.*#1/i, [
+    "UPDATE players SET name=x'4161' WHERE id=1",
+    "UPDATE players SET name='   ' WHERE id=1",
+    "UPDATE players SET nickname=x'4142' WHERE id=1",
+    "UPDATE players SET photo='foto inválida' WHERE id=1",
+    'UPDATE players SET active=2 WHERE id=1',
+    'UPDATE players SET hired=-1 WHERE id=1',
+  ]],
+  ['B129-R06', 'parâmetros do modelo vigente', /modelo.*#1/i, [
+    "UPDATE matches SET model=json_set(model,'$.weights.line',0.1) WHERE id=1",
+    "UPDATE matches SET model=json_set(model,'$.provisionalGames',1) WHERE id=1",
+    "UPDATE matches SET model=json_set(model,'$.keeperCalibration.priorMinutes',1) WHERE id=1",
+    "UPDATE matches SET model=json_remove(model,'$.weights.result') WHERE id=1",
+  ]],
   ['R339-B', 'aritmética da publicação', /publicação.*#2/i, [
     "UPDATE matches SET last_published=json_set(last_published,'$.strength.A.total',99) WHERE id=2",
     "UPDATE matches SET published=json_set(published,'$.strength.B.total',99) WHERE id=2",
@@ -136,7 +162,14 @@ it.each([
     if (!scenario.startsWith('REV-5')) service.changeLiveCount(2, { revision: 0, liveRevision: 0, actionId: crypto.randomUUID(),
       side: 'A', player: 1, field: 'goals', delta: 1 });
     if (scenario === 'REV-3') database.sqlite.exec('UPDATE matches SET opening_review=1 WHERE id=1');
-    if (scenario === 'R339-D') service.cancelMatch(1, 0, '', []);
+    if (scenario === 'R339-D' || scenario === 'B129-R01') service.cancelMatch(1, 0, '', []);
+    if (scenario === 'B129-R04') {
+      const draft = { ...service.match(1).result!,
+        keepers: [{ player: 0, side: 'A', full: false, minutes: null }],
+        goals: [{ side: 'A', author: 0, assist: null, own: false, concededBy: null }],
+        counts: [{ side: 'A', player: 1, goals: 0, assists: 0, ownGoals: 0 }] };
+      database.sqlite.prepare('UPDATE matches SET result=? WHERE id=3').run(JSON.stringify(draft));
+    }
     const verify = () => verifyConnection(database.sqlite, { restore: true, expectedInventory: 'a1-j8-p3' });
     expect(verify()).toBe('a1-j8-p3');
     for (const statement of mutations) {
@@ -147,7 +180,7 @@ it.each([
     }
     expect(verify()).toBe('a1-j8-p3');
     // A preparação pode ter placar ainda sem autoria e o cancelamento é recuperável.
-    if (scenario === 'R339-D') return;
+    if (scenario === 'R339-D' || scenario === 'B129-R01' || scenario === 'B129-R04') return;
     const incomplete = { ...service.match(1).result!, score: { A: 2, B: 1 } };
     service.saveMatch({ ...game, date: '2028-01-01', status: 'draft', result: incomplete }, 3, 0);
     service.cancelMatch(1, 0, '', []);

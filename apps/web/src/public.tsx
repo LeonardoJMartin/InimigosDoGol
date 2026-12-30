@@ -37,9 +37,11 @@ function PublicApp() {
   if (live.matches.length) navigation.splice(2, 0, { label: 'Placar ao vivo', path: '/ao-vivo', icon: Activity, description: 'Gols e assistências da partida.' });
   if (visible) navigation.push(trophyItem);
   return <SpaceContent items={navigation} pages={{
-    '/': <PublicHome items={navigation} lineupKey={lineupKey} />, '/escalacao': <LineupsPage lineupKey={lineupKey} />, '/ranking': <RankingsPage />,
-    '/jogadores': <PublicPlayersPage showTrophies={visible} />, '/partidas': <PublicMatchesPage lineupKey={lineupKey} />,
-    '/trofeus': <TrophiesPage />, '/ao-vivo': <LivePage live={live} />,
+    '/': <PublicHome items={navigation} lineupKey={lineupKey} />, '/escalacao': <LineupsPage lineupKey={lineupKey} />,
+    '/ranking': <RankingsPage lineupKey={lineupKey} />,
+    '/jogadores': <PublicPlayersPage showTrophies={visible} lineupKey={lineupKey} />,
+    '/partidas': <PublicMatchesPage lineupKey={lineupKey} />,
+    '/trofeus': <TrophiesPage lineupKey={lineupKey} />, '/ao-vivo': <LivePage live={live} />,
   }} />;
 }
 createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><PublicApp /></BrowserRouter></StrictMode>);

@@ -18,8 +18,8 @@ function TrophyCard({ trophy, data }: { trophy: TrophyRanking; data: PublicSeaso
   </Card>;
 }
 
-export function TrophiesPage({ admin = false }: { admin?: boolean }) {
-  return <PublicData title={admin ? 'Troféus' : undefined} annual admin={admin}>{(data) => {
+export function TrophiesPage({ admin = false, lineupKey }: { admin?: boolean; lineupKey?: string }) {
+  return <PublicData title={admin ? 'Troféus' : undefined} annual admin={admin} lineupKey={lineupKey}>{(data) => {
     if (!admin && !data.trophiesPublic) return <NotFound />;
     return <div className="public-stack">{!admin && <h1 className="page-title">Troféus</h1>}
       {admin && <p className="calibration-note">Divulgação pública {data.trophiesPublic ? 'habilitada' : 'desabilitada'}. <Link className="public-link" to="/configuracoes">Alterar visibilidade</Link></p>}

@@ -43,16 +43,19 @@ sudo systemd-analyze verify /etc/systemd/system/inimigos-do-gol*.service /etc/sy
 
 ## 3. Preparação e ativação da versão
 
-Para a primeira instalação, transfira os quatro ZIPs e o script `deploy-publication-release.sh` para uma pasta temporária. Nessa pasta, extraia apenas o manifesto e valide a versão antes de extrair os demais pacotes.
+Para a primeira instalação ou a recuperação em uma VPS nova, transfira os quatro ZIPs e os scripts `deploy-publication-release.sh` e `activate-release.sh` para uma pasta temporária. Nessa pasta, extraia apenas o manifesto. Em uma sessão root, informe o SHA completo e crie o diretório da versão. O terceiro argumento de `verify_manifest` registra o manifesto validado em `.publication-checksums` e recusa substituir uma execução diferente.
 
 ```sh
-python3 -m zipfile -e release-manifest.zip .
-bash -c 'source ./deploy-publication-release.sh && verify_manifest . "$1"' _ '<SHA>'
+sha='<SHA>'
+release="/srv/inimigos-do-gol/releases/$sha"
+python3 -m zipfile -e release-manifest.zip . &&
+  install -d -m 0755 "$release" &&
+  bash -c 'source ./deploy-publication-release.sh && verify_manifest . "$1" "$2"' _ "$sha" "$release"
 ```
 
 Prossiga somente com a verificação aprovada. Extraia os ZIPs dos frontends em `web-public/` e `web-admin/` e o TAR da API em `api/`, no diretório `/srv/inimigos-do-gol/releases/<SHA>`. Preserve os links internos do TAR. Os arquivos estáticos e a API devem ser legíveis pelos respectivos processos, com o código protegido contra escrita pelo usuário de serviço.
 
-Em uma primeira implantação, provisione a primeira conta administrativa antes de publicar o Caddy e substitua `<SHA>` pela versão escolhida. Para adicionar contas em uma instalação ativa, repita o bloco uma vez por pessoa usando `/srv/inimigos-do-gol/current` no lugar de `/srv/inimigos-do-gol/releases/<SHA>`. Cada conta exige um e-mail distinto. Em uma sessão root, carregue a configuração protegida e forneça as credenciais iniciais pelo terminal sem gravá-las no histórico do shell.
+Em uma primeira implantação, provisione a primeira conta administrativa antes de publicar o Caddy. Na recuperação de um backup operacional, preserve as contas existentes e siga a seção 5. Para adicionar contas em uma instalação ativa, defina `release=/srv/inimigos-do-gol/current` e repita o bloco uma vez por pessoa. Cada conta exige um e-mail distinto. Em uma sessão root, carregue a configuração protegida e forneça as credenciais iniciais pelo terminal sem gravá-las no histórico do shell.
 
 ```sh
 set -a
@@ -63,7 +66,7 @@ read -r -p 'E-mail: ' ADMIN_EMAIL
 read -r -s -p 'Senha de gestão: ' ADMIN_PASSWORD
 echo
 export ADMIN_NAME ADMIN_EMAIL ADMIN_PASSWORD
-runuser -u inimigos-do-gol --preserve-environment -- /opt/inimigos-do-gol/node/bin/node /srv/inimigos-do-gol/releases/<SHA>/api/dist/provision-admin.js
+runuser -u inimigos-do-gol --preserve-environment -- /opt/inimigos-do-gol/node/bin/node "$release/api/dist/provision-admin.js"
 unset ADMIN_NAME ADMIN_EMAIL ADMIN_PASSWORD BETTER_AUTH_SECRET
 ```
 
@@ -72,7 +75,7 @@ Execute a ativação pelo script com o SHA da entrega. Ele usa lock exclusivo e 
 Em produção (`NODE_ENV=production` ou origem de gestão fora do desenvolvimento local), a API e o comando de migração exigem um arquivo existente, íntegro e com administrador provisionado. Se o arquivo faltar numa instalação existente, confira o volume e `DATABASE_PATH` antes de restaurar a cópia verificada. Reserve a criação pelo provisionamento para a primeira instalação.
 
 ```sh
-sudo bash deploy/activate-release.sh <SHA>
+sudo bash ./activate-release.sh "$sha"
 sudo systemctl status inimigos-do-gol.service inimigos-do-gol-backup.timer --no-pager
 sudo journalctl -u inimigos-do-gol.service -n 50 --no-pager
 ```

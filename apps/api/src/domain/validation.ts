@@ -191,6 +191,11 @@ function validateResult(result: Result, selected: number[]) {
 }
 
 const rating = z.number().min(0).max(100);
+export const storedPlayerRatings = z.object({ rating, keeper_rating: rating.nullable() });
+const sqliteBoolean = z.union([z.literal(0), z.literal(1)]);
+export const storedPlayerFields = playerSchema.omit({ positions: true }).extend({
+  hired: sqliteBoolean, active: sqliteBoolean,
+}).strip();
 export const storedEstimate = z.object({ year: z.number().int().min(2027).max(9999), rating });
 const completeTeam = z.object({ line: rating, keeper: rating, total: rating, complete: z.literal(true) });
 export const storedStrength = z.object({ A: completeTeam, B: completeTeam, difference: rating });
@@ -323,6 +328,19 @@ export function historicalLineups(match: Pick<Match, 'status' | 'planned' | 'res
   return { ...history, protectedGoals };
 }
 
+// Uma preparação admite campos em branco, mas todos os IDs preenchidos precisam
+// estar disponíveis no editor. liveSource é a fotografia da consulta anterior.
+export function validateDraftPlayers(result: Result, selected: number[]) {
+  const members = sides.flatMap(side => {
+    const team = result.composition[side];
+    return [...team.players, team.keeper, ...Object.keys(team.positions ?? {}).map(Number)];
+  });
+  require([...members, ...result.participants.map(p => p.player),
+    ...result.goals.flatMap(g => [g.author, g.assist, g.concededBy]),
+    ...(result.counts ?? []).map(row => row.player), ...result.keepers.map(k => k.player)]
+    .every(id => id === null || id === 0 || selected.includes(id)), 'Resultado possui jogador fora da lista.');
+}
+
 export function validateMatch(input: MatchInput, players: Map<number, Player>, previous?: Match): MatchInput {
   require(unique(input.selected), 'Participantes selecionados em duplicidade.');
   require(input.selected.every((player) => players.has(player)), 'Jogador desconhecido.');
@@ -341,6 +359,9 @@ export function validateMatch(input: MatchInput, players: Map<number, Player>, p
       validateHiredKeepers(composition, hired);
       for (const entry of keepers) {
         const team = composition[entry.side];
+        // automaticRoles já conferiu jogador, lado, duração, modalidade e gols
+        // dos períodos protegidos. A exceção não vale para um rascunho novo.
+        if (!entry.full && historical?.effective[entry.side].mode === 'hired') continue;
         if (team.mode === 'hired' || hired.has(entry.player)) {
           require(team.mode === 'hired' && entry.player === team.keeper && entry.full,
             'Goleiro de aluguel atua a partida integral, sem revezamento.');
@@ -354,11 +375,6 @@ export function validateMatch(input: MatchInput, players: Map<number, Player>, p
     const result = { ...input.result, keepers: effectiveKeepers(input.result) };
     return { ...input, result: validateResult(result, input.selected) };
   }
-  if (input.result) {
-    const result = input.result;
-    require([...result.composition.A.players, ...result.composition.B.players, ...result.participants.map((p) => p.player),
-      ...result.goals.flatMap((g) => [g.author, g.assist, g.concededBy]), ...(result.counts ?? []).map((row) => row.player), ...result.keepers.map((k) => k.player)]
-      .every((id) => id === null || id === 0 || input.selected.includes(id)), 'Resultado possui jogador fora da lista.');
-  }
+  if (input.result) validateDraftPlayers(input.result, input.selected);
   return input;
 }

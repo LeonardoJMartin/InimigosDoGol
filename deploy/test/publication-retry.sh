@@ -100,8 +100,13 @@ write_manifest() {
         printf '%s  %s\n' "${digest:0:64}" "$name"
     done
 }
-write_manifest 41 > "$record"
-cp "$record" "$stage/release-manifest.txt"
+write_manifest 41 > "$stage/release-manifest.txt"
+# A primeira instalação manual precisa deixar a versão pronta para a repetição.
+verify_manifest "$stage" "$sha" "$base/releases/$sha"
+cmp -s "$stage/release-manifest.txt" "$record" || {
+    echo 'B129-R07: primeira instalação sem cópia idêntica do manifesto' >&2
+    exit 1
+}
 retry() { publish_release "$stage" "$sha" "$base"; }
 retry
 inactive_service=inimigos-do-gol.service expect_failure retry
@@ -114,6 +119,7 @@ shared_status=503 expect_failure retry
 
 write_manifest 42 > "$stage/release-manifest.txt"
 verify_manifest "$stage" "$sha"
+expect_failure verify_manifest "$stage" "$sha" "$base/releases/$sha"
 if cmp -s "$record" "$stage/release-manifest.txt"; then exit 3; fi
 if retry; then
     echo 'R339-I aceitou a execução 42 com os pacotes da execução 41 ativos' >&2

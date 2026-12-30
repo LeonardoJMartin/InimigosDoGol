@@ -8,7 +8,8 @@ import type { RatingSnapshot } from '@idg/shared';
 import { model, type RatingState, RatingTimeline } from '../domain/rating.js';
 import { migrationsFolder } from './migrations.js';
 import { matchDate, matchRevision, matchSchema, playerSchema, storedEstimate, storedLineups, storedModel, storedRating, storedResultSchema, storedStrength,
-  validatePublication, validateStoredLiveCounts, validateStoredPlan, validateStoredResult } from '../domain/validation.js';
+  storedPlayerFields, storedPlayerRatings, validateDraftPlayers, validatePublication, validateStoredLiveCounts,
+  validateStoredPlan, validateStoredResult } from '../domain/validation.js';
 
 function verifySchema(db: Database.Database) {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drizzle_migrations'").get()) {
@@ -76,17 +77,31 @@ function verifyHistory(db: Database.Database, version: number) {
   checkJson('rating_history', [], ['snapshot']);
   if (version >= 9) checkJson('opening_cohorts', ['active_ids'], []);
 
-  const roster = db.prepare<[], { id: number; positions: string; rating: number; appearances: number; revision: number }>(
-    `SELECT id, positions, rating, appearances, ${version >= 8 ? 'revision' : '0'} AS revision FROM players`).all();
-  const registered = new Set(roster.map(player => player.id));
-  for (const { id, positions, revision } of roster) {
+  const roster: { id: number; rating: number; appearances: number }[] = [];
+  const players = db.prepare<[], {
+    id: number; name: string; nickname: string; photo: string; active: number; hired: number; positions: string;
+    rating: number; keeper_rating: number | null; appearances: number; revision: number;
+  }>(
+    `SELECT id, name, nickname, photo, active, hired, positions, rating, keeper_rating, appearances,
+      ${version >= 8 ? 'revision' : '0'} AS revision FROM players`);
+  // Verifique uma foto por vez, sem carregar todas as imagens na memória.
+  for (const player of players.iterate()) {
+    const { id, positions, revision, rating, appearances } = player;
+    if (!storedPlayerRatings.safeParse(player).success) {
+      throw new Error('Rating inválido para o jogador #' + id + '.');
+    }
+    if (!storedPlayerFields.safeParse(player).success) {
+      throw new Error('Cadastro inválido do jogador #' + id + '.');
+    }
     if (!matchRevision.safeParse(revision).success) {
       throw new Error('Revisão inválida no cadastro do jogador #' + id + '.');
     }
     if (!playerSchema.shape.positions.safeParse(JSON.parse(positions)).success) {
       throw new Error('Posições inválidas no cadastro do jogador #' + id + '.');
     }
+    roster.push({ id, rating, appearances });
   }
+  const registered = new Set(roster.map(player => player.id));
   if (version >= 12) {
     const estimates = db.prepare<[], { player_id: number; year: number; rating: number }>(
       'SELECT player_id, year, rating FROM newcomer_estimates');
@@ -178,13 +193,18 @@ function verifyHistory(db: Database.Database, version: number) {
     if (match.status !== 'finalized') {
       if (evaluations.length) throw new Error('Avaliações em partida não finalizada #' + match.id + '.');
       // O editor precisa da estrutura, mas permite placar e autoria ainda incompletos.
-      if (match.result !== null && !storedResultSchema.safeParse(JSON.parse(match.result)).success) {
-        throw new Error('Resultado em preparação inválido na partida #' + match.id + '.');
+      try {
+        if (match.result !== null) validateDraftPlayers(storedResultSchema.parse(JSON.parse(match.result)), selected);
+      } catch (cause) {
+        throw new Error('Resultado em preparação inválido na partida #' + match.id + '.', { cause });
       }
       continue;
     }
-    const effectiveModel = storedModel.safeParse(match.model && JSON.parse(match.model));
-    if (!effectiveModel.success) {
+    const parameters = match.model && JSON.parse(match.model);
+    const effectiveModel = storedModel.safeParse(parameters);
+    // A explicação mudou durante a versão 1.2.1. Os parâmetros do cálculo devem coincidir.
+    if (!effectiveModel.success || (effectiveModel.data.version === model.version &&
+        Object.entries(model).some(([key, value]) => key !== 'explanation' && !isDeepStrictEqual(parameters[key], value)))) {
       throw new Error('Modelo efetivo inválido na partida #' + match.id + '.');
     }
     const effectiveStrength = storedStrength.safeParse(match.strength && JSON.parse(match.strength));
