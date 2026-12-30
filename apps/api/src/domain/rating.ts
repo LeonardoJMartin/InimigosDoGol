@@ -18,16 +18,20 @@ const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
 
 export type RatingState = Pick<Player, 'rating' | 'appearances' | 'keeperRating' | 'keeperByMode'>;
 
-function teamStrength(team: Team, format: number, players: ReadonlyMap<number, RatingState>): Strength {
+type StrengthPlayer = Pick<RatingState, 'rating' | 'keeperRating' | 'keeperByMode'>;
+type StrengthParameters = Pick<RatingModel, 'keeperReferences'> & { weights: Pick<RatingModel['weights'], 'line' | 'goalkeeper'> };
+
+export function teamStrength(team: Team, format: number, players: ReadonlyMap<number, StrengthPlayer>,
+  { keeperReferences, weights }: StrengthParameters = model): Strength {
   const line = team.players.filter((id) => team.mode === 'rotation' || id !== team.keeper)
     .map((id) => players.get(id)?.rating ?? model.initial);
   const goalie = team.keeper === null ? undefined : players.get(team.keeper);
-  const keeper = team.mode === 'rotation' ? model.keeperReferences.rotation :
+  const keeper = team.mode === 'rotation' ? keeperReferences.rotation :
     team.keeper !== null && team.players.includes(team.keeper)
-      ? goalie?.keeperByMode?.[team.mode] ?? goalie?.keeperRating ?? model.keeperReferences[team.mode] : null;
+      ? goalie?.keeperByMode?.[team.mode] ?? goalie?.keeperRating ?? keeperReferences[team.mode] : null;
   const average = line.length ? mean(line) : null;
   return { line: average, keeper, complete: team.players.length >= format && keeper !== null,
-    total: average === null || keeper === null ? null : model.weights.line * average + model.weights.goalkeeper * keeper };
+    total: average === null || keeper === null ? null : weights.line * average + weights.goalkeeper * keeper };
 }
 
 export function strength(composition: Composition, players: ReadonlyMap<number, RatingState>): MatchStrength {
@@ -131,9 +135,23 @@ export function evaluate(result: Result, player: Participation, teams: MatchStre
 // Uma instância por reprodução cronológica. A verificação do backup usa o mesmo
 // cálculo da gestão sem abrir uma transação de escrita nem alterar a cópia.
 export class RatingTimeline {
+  private roles = new Map<number, Record<Participation['role'], number>>();
   private recent = new Map<number, number[]>();
   private keeperGames = new Map<number, number>();
   private formats = { 4: { goals: 0, games: 0 }, 5: { goals: 0, games: 0 } };
+
+  get count() { return this.formats[4].games + this.formats[5].games; }
+
+  openingRatings(state: ReadonlyMap<number, RatingState>, activeIds: number[]) {
+    const active = new Set(activeIds);
+    const average = (role: Participation['role']) => {
+      if (this.count < model.calibrationGames) return model.initial;
+      const eligible = [...state].filter(([id]) => active.has(id) &&
+        (this.roles.get(id)?.[role] ?? 0) >= model.provisionalGames);
+      return eligible.length ? mean(eligible.map(([, player]) => player.rating)) : model.initial;
+    };
+    return { line: average('line'), keeper: average('keeper') };
+  }
 
   calculate(result: Result, before: ReadonlyMap<number, RatingState>) {
     const teams = strength(result.composition, before);
@@ -150,6 +168,11 @@ export class RatingTimeline {
     const sample = this.formats[result.composition.format];
     sample.goals += result.score.A + result.score.B;
     sample.games++;
+    for (const { player, role } of result.participants) {
+      const history = this.roles.get(player) ?? { line: 0, keeper: 0 };
+      history[role]++;
+      this.roles.set(player, history);
+    }
     for (const { player, keeperMinutes, performance } of snapshots) {
       // Os registros antigos podem conter apenas uma fração de jogo no gol.
       if (keeperMinutes) this.keeperGames.set(player, (this.keeperGames.get(player) ?? 0) + keeperMinutes / 60);

@@ -5,6 +5,75 @@ import { localOrigin, ports } from './origins';
 const publicUrl = localOrigin(ports.public);
 const adminUrl = localOrigin(ports.admin);
 
+test('3AE-R1 reconcilia a escalação com a primeira resposta vazia do placar', async ({ page }) => {
+  let cancelled = false;
+  let release!: () => void;
+  const first = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/public/live', async route => {
+    await first;
+    await route.fulfill({ json: [] });
+  });
+  await page.route('**/api/public/season*', route => route.fulfill({ json: {
+    season: 2027, seasons: [2027], players: [], validMatches: 0, model: { calibrationGames: 10 },
+    matches: [{ id: 1, date: '2027-01-01', status: cancelled ? 'cancelled' : 'confirmed' }],
+  } }));
+  const live = page.waitForResponse('**/api/public/live');
+  await page.goto(publicUrl + '/escalacao');
+  const badge = page.locator('.public-match-heading .public-badge');
+  await expect(badge).toHaveText('Escalação confirmada');
+  cancelled = true;
+  release();
+  expect(await (await live).json()).toEqual([]);
+  await expect(badge).toHaveText('Cancelada');
+});
+
+test('3AE-R2 mostra os dois vínculos do goleiro de aluguel histórico', async ({ page }) => {
+  const selected = [1, 2, 3, 4, 5, 6, 7, 8];
+  const players = selected.map(id => ({ id, name: 'Atleta ' + id, active: true, hired: id === 1, positions: [], rating: 50 }));
+  const A = { players: [1, 2, 3, 4], mode: 'hired', keeper: 1 };
+  const B = { players: [5, 6, 7, 8], mode: 'rotation', keeper: null };
+  const composition = { format: 4, A, B: { ...A, players: [1, ...B.players] } };
+  const game = { id: 1, date: '2027-01-02', season: 2027, status: 'finalized', revision: 0, selected,
+    planned: { format: 4, A, B }, ratings: [], cancellation: '', result: { composition, score: { A: 0, B: 0 }, goals: [],
+      participants: selected.map(player => ({ player, sides: player === 1 ? ['A', 'B'] : [player < 5 ? 'A' : 'B'],
+        reference: player < 5 ? 'A' : 'B', role: player === 1 ? 'keeper' : 'line' })),
+      keepers: ['A', 'B'].map(side => ({ player: 1, side, minutes: 30, full: false })) } };
+  await page.route('**/api/auth/get-session', route => route.fulfill({ json: { user: { name: 'QA' } } }));
+  await page.route('**/api/admin/**', route => {
+    const endpoint = new URL(route.request().url()).pathname.split('/').pop();
+    if (endpoint === 'matches') return route.fulfill({ json: [game] });
+    if (endpoint === 'players') return route.fulfill({ json: players });
+    return route.fulfill({ json: endpoint === 'status' ? { overdue: false } : endpoint === 'preview' ? null : [] });
+  });
+  await page.goto(adminUrl + '/partidas');
+  await page.locator('.history-item').click();
+  await expect(page.getByRole('button', { name: 'Concluir correção' })).toBeEnabled();
+  await expect(page.getByLabel(/efetivo - Atleta 1 · #1/)).toHaveValue('AB');
+});
+
+for (const path of ['partidas', 'escalacao']) {
+  test('3AE-R3 mantém o histórico acessível com motivo binário em ' + path, async ({ page }) => {
+    const team = { players: [], mode: 'rotation', keeper: null };
+    const game = { date: '2027-01-02', season: 2027, revision: 0, selected: [], result: null, ratings: [],
+      planned: { format: 4, A: team, B: team } };
+    await page.route('**/api/auth/get-session', route => route.fulfill({ json: { user: { name: 'QA' } } }));
+    await page.route('**/api/admin/**', route => {
+      const endpoint = new URL(route.request().url()).pathname.split('/').pop();
+      if (endpoint === 'matches') return route.fulfill({ json: [
+        { ...game, id: 1, status: 'cancelled', cancellation: { type: 'Buffer', data: [65, 66] } },
+        { ...game, id: 2, status: 'confirmed', cancellation: '' },
+      ] });
+      return route.fulfill({ json: endpoint === 'status' ? { overdue: false } : endpoint === 'preview' ? null : [] });
+    });
+    await page.goto(adminUrl + '/' + path);
+    const items = page.locator('.history-item');
+    await expect(items).toHaveCount(2);
+    await expect(items.filter({ hasText: '#1' })).toContainText('Motivo inválido');
+    await items.filter({ hasText: '#2' }).click();
+    await expect(page.getByRole('heading', { name: /Partida #2/ })).toBeVisible();
+  });
+}
+
 for (const [path, trigger] of [['ranking', 'menu'], ['jogadores?atleta=1', 'foco'], ['trofeus', 'placar']] as const) {
   test('B129-R02 atualiza ' + path + ' após finalizar por ' + trigger, async ({ page }) => {
     let finished = false;

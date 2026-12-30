@@ -16,9 +16,12 @@ const statusLabel: Record<MatchStatus, string> = { draft: 'Em preparação', con
 type MatchForm = MatchInput & { revision?: number; plannedEditVersion?: number; drawHistory?: DrawHistory };
 const blank = (): MatchInput => ({ requestKey: crypto.randomUUID(), date: localMatchDate(),
   status: 'draft', selected: [], planned: freshComposition(), result: null, cancellation: '' });
+function cancellationReason(value: unknown) {
+  return typeof value === 'string' && value.trim().length <= 500 ? value : null;
+}
 function editable(match: Match): MatchForm {
   const { requestKey, revision, date, status, selected, planned, result, cancellation } = match;
-  return structuredClone({ requestKey, revision, date, status, selected, planned, result, cancellation });
+  return structuredClone({ requestKey, revision, date, status, selected, planned, result, cancellation: cancellationReason(cancellation) ?? '' });
 }
 
 function editingRoster(players: Player[], historical?: Composition) {
@@ -280,7 +283,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
           return <button type="button" disabled={pending} className={'history-item' + (match.id === id ? ' selected' : '')} key={match.id} onClick={() => open(match)}>
             <strong>{match.date.split('-').reverse().join('/')} · #{match.id}</strong><span>{statusLabel[match.status]} · {format} × {format}</span>
             {match.status === 'finalized' && result && <span>Placar {formatMatchScore(result)}</span>}
-            {match.status === 'cancelled' && <span>{match.cancellation || 'Sem motivo informado'}</span>}
+            {match.status === 'cancelled' && <span>{(cancellationReason(match.cancellation) ?? 'Motivo inválido') || 'Sem motivo informado'}</span>}
             {match.historyReview && <span>Conferir histórico</span>}
             {match.openingReview && <span>Conferir amostras de estreia</span>}
           </button>;

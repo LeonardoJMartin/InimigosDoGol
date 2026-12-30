@@ -7,9 +7,11 @@ import type { BackupStatus } from '@idg/shared';
 import { backupConnection } from './db/backup.js';
 import type { openDatabase } from './db/client.js';
 import { settings } from './db/schema.js';
+import { externalBackupDate } from './domain/validation.js';
 
 const intervalDays = 30;
-export function manualBackupStatus(lastExternalBackupAt: string | null, now = new Date()): BackupStatus {
+export function manualBackupStatus(value: string | null, now = new Date()): BackupStatus {
+  const lastExternalBackupAt = externalBackupDate.safeParse(value).data ?? null;
   return { lastExternalBackupAt, intervalDays,
     overdue: !lastExternalBackupAt || now.getTime() - Date.parse(lastExternalBackupAt) > intervalDays * 86400000 };
 }

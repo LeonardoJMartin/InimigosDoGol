@@ -14,6 +14,28 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { seasonData } from '../src/public-routes.js';
 
 it.each([
+  ['3AE-R3', 'motivo do cancelamento', /cancelamento.*#1/i, [
+    "UPDATE matches SET cancellation=x'4142' WHERE id=1",
+    "UPDATE matches SET cancellation=printf('%0501d', 1) WHERE id=1",
+  ]],
+  ['3AE-R5a', 'cadastro na primeira publicação', /publicação.*#2/i, [
+    "UPDATE matches SET published=json_set(published,'$.composition.A.players[0]',999,'$.ratings[0].id',999) WHERE id=2",
+  ]],
+  ['3AE-R5b', 'média de linha na última publicação', /publicação.*#2/i, [
+    `UPDATE matches SET last_published=json_set(last_published,'$.strength.A.line',100,
+      '$.strength.A.total',85,'$.strength.difference',37.5) WHERE id=2`,
+    `UPDATE matches SET published=json_set(published,'$.strength.A.keeper',60,
+      '$.strength.A.total',52.5,'$.strength.difference',5) WHERE id=2`,
+  ]],
+  ['3AE-R6', 'chave de criação', /chave.*#2/i, [
+    "UPDATE matches SET request_key='ilegivel' WHERE id=2",
+    "UPDATE matches SET request_key=x'4142' WHERE id=2",
+  ]],
+  ['3AE-R7', 'confirmação de backup externo', /backup externo/i, [
+    "UPDATE settings SET last_external_backup_at='invalido'",
+    "UPDATE settings SET last_external_backup_at='2027-02-29T00:00:00.000Z'",
+    "UPDATE settings SET last_external_backup_at=x'4142'",
+  ]],
   ['B129-R01', 'rating sem participação', /rating.*#1/i, [
     'UPDATE players SET active=0, rating=999 WHERE id=1',
     'UPDATE players SET rating=-1 WHERE id=1',
@@ -162,6 +184,8 @@ it.each([
     if (!scenario.startsWith('REV-5')) service.changeLiveCount(2, { revision: 0, liveRevision: 0, actionId: crypto.randomUUID(),
       side: 'A', player: 1, field: 'goals', delta: 1 });
     if (scenario === 'REV-3') database.sqlite.exec('UPDATE matches SET opening_review=1 WHERE id=1');
+    if (scenario === '3AE-R3') service.cancelMatch(1, 0, 'Chuva', []);
+    if (scenario === '3AE-R6') database.sqlite.prepare('UPDATE matches SET request_key=? WHERE id=2').run(crypto.randomUUID());
     if (scenario === 'R339-D' || scenario === 'B129-R01') service.cancelMatch(1, 0, '', []);
     if (scenario === 'B129-R04') {
       const draft = { ...service.match(1).result!,
@@ -180,7 +204,7 @@ it.each([
     }
     expect(verify()).toBe('a1-j8-p3');
     // A preparação pode ter placar ainda sem autoria e o cancelamento é recuperável.
-    if (scenario === 'R339-D' || scenario === 'B129-R01' || scenario === 'B129-R04') return;
+    if (scenario === 'R339-D' || scenario === 'B129-R01' || scenario === 'B129-R04' || scenario === '3AE-R3') return;
     const incomplete = { ...service.match(1).result!, score: { A: 2, B: 1 } };
     service.saveMatch({ ...game, date: '2028-01-01', status: 'draft', result: incomplete }, 3, 0);
     service.cancelMatch(1, 0, '', []);
@@ -538,6 +562,12 @@ it('restaura em ambiente isolado uma cópia consistente do banco em uso, incluin
     live.sqlite.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+it.each(['invalido', '2027-02-29T00:00:00.000Z'])('3AE-R7 trata %s como confirmação desconhecida', value => {
+  expect(manualBackupStatus(value, new Date('2035-02-10'))).toEqual({
+    lastExternalBackupAt: null, intervalDays: 30, overdue: true,
+  });
 });
 
 it('considera atrasada uma confirmação externa somente após 30 dias, incluindo a ausência de confirmação', () => {

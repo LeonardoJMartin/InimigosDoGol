@@ -36,6 +36,21 @@ expect_failure() {
     fi
 }
 
+install_fixture() {
+    local root=$1 site file
+    mkdir -p "$root/api/dist/db"
+    for file in server activation db/migrate db/backup-cli; do
+        printf 'export {}' > "$root/api/dist/$file.js"
+    done
+    for site in web-public web-admin; do
+        mkdir -p "$root/$site/assets"
+        printf '%s\n' '<script type="module" crossorigin src="/assets/main.js"></script>' \
+            '<link rel="stylesheet" crossorigin href="/assets/main.css">' > "$root/$site/index.html"
+        printf 'export {}' > "$root/$site/assets/main.js"
+        printf 'body{}' > "$root/$site/assets/main.css"
+    done
+}
+
 # Execute a primeira troca em outro processo para manter o set -e do publicador.
 if [[ $# == 1 ]]; then
     scenario=$1
@@ -45,6 +60,7 @@ if [[ $# == 1 ]]; then
     mkdir -p "$base/releases/"{previous,"$sha"}/api/dist "$base/releases/$sha/"{web-admin,web-public}
     touch "$base/releases/"{previous,"$sha"}/api/dist/server.js "$base/releases/$sha/"{web-admin,web-public}/index.html \
         "$base/releases/$sha/.publication-checksums" "$base/release-manifest.txt" "$base/activate-release.sh"
+    install_fixture "$base/releases/$sha"
     readlink() { echo "$base/releases/$active"; }
     systemctl() {
         if [[ "$1" == show ]]; then echo "ActiveState=${shared_state:-active}"; return; fi
@@ -108,6 +124,36 @@ cmp -s "$stage/release-manifest.txt" "$record" || {
     exit 1
 }
 retry() { publish_release "$stage" "$sha" "$base"; }
+release="$base/releases/$sha"
+install_fixture "$release"
+retry
+check_incomplete() {
+    local output
+    if output=$(retry 2>&1); then
+        echo "3AE-R8 sucesso indevido sem $1: $output" >&2
+        failed=1
+    elif [[ "$output" != *"Instalação incompleta"* ]]; then
+        echo "3AE-R8 erro inesperado sem $1: $output" >&2
+        failed=1
+    fi
+    cmp -s "$stage/release-manifest.txt" "$record"
+}
+rm -- "$release/"{web-public,web-admin}/index.html
+check_incomplete 'os dois sites'
+install_fixture "$release"
+for file in {web-public,web-admin}/{index.html,assets/main.js,assets/main.css} api/dist/{server,activation,db/migrate,db/backup-cli}.js; do
+    rm -- "$release/$file"
+    check_incomplete "$file"
+    install_fixture "$release"
+done
+printf '<html></html>' > "$release/web-public/index.html"
+check_incomplete 'entrada do aplicativo'
+install_fixture "$release"
+: > "$release/web-admin/assets/main.js"
+check_incomplete 'conteúdo do JavaScript'
+install_fixture "$release"
+[[ "$failed" == 0 ]] || exit 1
+echo 'OK 3AE-R8 — repetição verifica a instalação ativa'
 retry
 inactive_service=inimigos-do-gol.service expect_failure retry
 inactive_service=inimigos-do-gol-backup.timer expect_failure retry

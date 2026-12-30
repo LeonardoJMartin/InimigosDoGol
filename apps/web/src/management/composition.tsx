@@ -119,7 +119,8 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
       const assigned = sides.filter((side) => composition[side].players.includes(id));
       return <label key={id} className="assignment">{playerName(players.find((p) => p.id === id), id)}
         <select aria-label={prefix + ' - ' + playerName(players.find((p) => p.id === id), id)} value={assigned.join('')} onChange={(e) => assignments(id, [...e.target.value] as Side[])}>
-          <option value="">Ausente / não jogou</option>{sides.map((side) => <option key={side} value={side} disabled={conflicts(id, side)}>{teamNames[side]}</option>)}{!hired.has(id) && (!integral(id) || assigned.length === 2) && <option value="AB">Jogou nos dois</option>}
+          <option value="">Ausente / não jogou</option>{sides.map((side) => <option key={side} value={side} disabled={conflicts(id, side)}>{teamNames[side]}</option>)}
+          {(assigned.length === 2 || (!hired.has(id) && !integral(id))) && <option value="AB" disabled={hired.has(id)}>Jogou nos dois</option>}
         </select>
       </label>;
     })}</div>
@@ -168,7 +169,8 @@ export function CompositionEditor({ composition, selected, players, onChange, ef
       const hiredKeeper = team.players.find((id) => hired.has(id));
       const locked = hiredKeeper !== undefined && team.mode === 'hired' && team.keeper === hiredKeeper;
       return <fieldset key={side} className="team-settings"><legend>Gol - {teamNames[side]}</legend>
-        {locked && <p className="muted">O goleiro de aluguel joga a partida inteira no gol, sem revezamento.</p>}
+        {locked && !(effective && composition.A.keeper === composition.B.keeper) &&
+          <p className="muted">O goleiro de aluguel joga a partida inteira no gol, sem revezamento.</p>}
         <label>Modalidade<select disabled={locked} value={team.mode} onChange={(e) => {
           const mode = e.target.value as Team['mode'];
           update(side, { ...team, mode, keeper: mode === 'rotation' ? null : team.keeper });

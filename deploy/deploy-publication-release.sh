@@ -26,9 +26,51 @@ verify_manifest() (
     echo "Manifesto conferido: ${lines[1]}"
 )
 
+verify_file() {
+    [[ -f "$1" && -s "$1" && -r "$1" ]] || {
+        echo "Instalação incompleta: arquivo ausente, vazio ou ilegível: $1" >&2
+        return 1
+    }
+}
+
+verify_site() {
+    local root=$1 html path tag script=0 style=0
+    # Os dois builds Vite usam entradas externas e caminhos locais a partir da raiz.
+    local reference="<(script|link)([[:space:]][^>]*)?[[:space:]](src|href)[[:space:]]*=[[:space:]]*['\"]([^'\"]+)['\"]"
+    verify_file "$root/index.html" || return 1
+    html=$(< "$root/index.html") || return 1
+    while [[ "$html" =~ $reference ]]; do
+        tag=${BASH_REMATCH[1]}
+        path=${BASH_REMATCH[4]%%[?#]*}
+        html=${html#*"${BASH_REMATCH[0]}"}
+        path=${path#/}
+        path=${path#./}
+        if [[ ! "$path" =~ ^[[:alnum:]_./-]+$ || "/$path/" == */../* ]]; then
+            echo "Instalação incompleta: referência inválida em $root/index.html" >&2
+            return 1
+        fi
+        verify_file "$root/$path" || return 1
+        if [[ "$tag" == script && "$path" == *.js ]]; then script=1; fi
+        if [[ "$tag" == link && "$path" == *.css ]]; then style=1; fi
+    done
+    if [[ "$script" != 1 || "$style" != 1 ]]; then
+        echo "Instalação incompleta: entrada JavaScript ou CSS ausente em $root/index.html" >&2
+        return 1
+    fi
+}
+
+verify_installation() {
+    local root=$1 file
+    for file in server activation db/migrate db/backup-cli; do
+        verify_file "$root/api/dist/$file.js" || return 1
+    done
+    verify_site "$root/web-public" && verify_site "$root/web-admin"
+}
+
 verify_active_release() {
     local base=$1 release=$2 admin_code
     [[ "$(readlink -f "$base/current")" == "$release" ]] &&
+    verify_installation "$release" &&
     systemctl is-active --quiet inimigos-do-gol.service &&
     systemctl is-active --quiet inimigos-do-gol-backup.timer &&
     curl -fsS --max-time 5 http://127.0.0.1:3137/api/health | grep -Fq '"status":"ok"' &&
@@ -111,7 +153,7 @@ publish_release() (
         python3 -m zipfile -e web-public.zip "$candidate/web-public"
         python3 -m zipfile -e web-admin.zip "$candidate/web-admin"
     fi
-    [[ -f "$candidate/api/dist/server.js" && -f "$candidate/web-public/index.html" && -f "$candidate/web-admin/index.html" ]]
+    verify_installation "$candidate" || exit 1
     qa=$(mktemp -d /var/lib/inimigos-do-gol/preflight-publicacao.XXXXXXXX)
     chown "$account:$account" "$qa"
     runuser -u "$account" -- env DATABASE_PATH="$data" "$node" "$candidate/api/dist/db/backup-cli.js" backup "$qa/copy.sqlite"

@@ -31,16 +31,6 @@ function initialPlayers(rows: PlayerRow[]) {
   return new Map(rows.map((row) => [row.id, playerView({ ...row, rating: model.initial, appearances: 0, keeperRating: null })]));
 }
 
-function openingRatings(state: Map<number, Player>, roles: Map<number, Record<Role, number>>, count: number, activeIds?: number[]) {
-  const average = (role: Role) => {
-    const eligible = [...state.values()].filter((player) => (activeIds ? activeIds.includes(player.id) : player.active) &&
-      (roles.get(player.id)?.[role] ?? 0) >= model.provisionalGames);
-    return count >= model.calibrationGames && eligible.length
-      ? eligible.reduce((sum, player) => sum + player.rating, 0) / eligible.length : model.initial;
-  };
-  return { line: average('line'), keeper: average('keeper') };
-}
-
 function withOpeningRatings(state: Map<number, Player>, opening: Record<Role, number>, role: (id: number) => Role) {
   return new Map([...state].map(([id, player]) => [id, player.appearances === 0
     ? { ...player, rating: opening[role(id)] } : player]));
@@ -291,7 +281,6 @@ export class Management {
     const state = initialPlayers(playerRows);
     const timeline = new RatingTimeline();
     const recentResults: NonNullable<Match['result']>[] = [];
-    const roles = new Map<number, Record<Role, number>>();
     const savedOpenings = new Map(this.db.select().from(openingCohorts).all()
       .map((row) => [row.matchId + ':' + row.playerId, row]));
     // A prévia e a finalização só reutilizam a amostra vinculada ao jogo salvo.
@@ -300,7 +289,6 @@ export class Management {
       return row?.sourceDate === match.date ? row.activeIds : match.openingRoster;
     }
     const pendingSamples = new Map<number, Map<number, number[]>>();
-    let count = 0;
     if (persist) {
       this.report = undefined;
       // Uma alteração em outro jogo pode mudar as estreias de uma conferência já aberta.
@@ -322,6 +310,7 @@ export class Management {
       // Ao mover uma partida para frente, sua versão antiga pode estar antes da nova data.
       if (match.id === before?.id || match.status !== 'finalized' || !match.result) continue;
       const result = match.result;
+      const count = timeline.count;
       const preMatch = new Map(state);
       const openings = new Map<number, number[]>();
       let needsReview = false;
@@ -338,7 +327,7 @@ export class Management {
           this.db.insert(openingCohorts).values({ matchId: match.id, playerId: player.id, ...sample })
             .onConflictDoUpdate({ target: [openingCohorts.matchId, openingCohorts.playerId], set: sample }).run();
         }
-        const opening = openingRatings(state, roles, count, cohort);
+        const opening = timeline.openingRatings(state, cohort);
         preMatch.set(player.id, { ...player, rating: opening[participant.role] });
         if (count >= model.calibrationGames) openings.set(player.id, cohort);
       }
@@ -346,11 +335,6 @@ export class Management {
       timeline.record(result, snapshots);
       recentResults.push(result);
       if (recentResults.length > model.recentGames) recentResults.shift();
-      for (const participant of result.participants) {
-        const history = roles.get(participant.player) ?? { line: 0, keeper: 0 };
-        history[participant.role]++;
-        roles.set(participant.player, history);
-      }
       for (const snapshot of snapshots) {
         const player = state.get(snapshot.player)!;
         state.set(player.id, { ...player, rating: snapshot.after, appearances: snapshot.appearances,
@@ -366,9 +350,8 @@ export class Management {
       if (persist) this.db.update(matches).set({ effectiveStrength: teams, model, recalculatedAt: new Date().toISOString(),
         ...(prior && !isDeepStrictEqual(prior, openings) && { revision: match.revision + 1 }),
         ...(needsReview && { openingReview: true, openingRoster: currentActiveIds }) }).where(eq(matches.id, match.id)).run();
-      count++;
     }
-    const opening = openingRatings(state, roles, count);
+    const opening = timeline.openingRatings(state, currentActiveIds);
     if (persist) for (const player of withOpeningRatings(state, opening, (id) => {
       const player = state.get(id)!;
       return player.hired || player.positions.includes('goleiro') ? 'keeper' : 'line';
@@ -379,15 +362,15 @@ export class Management {
         .where(eq(players.id, player.id)).run();
     }
     if (persist) this.recordEstimates();
-    return { state, count, opening, recentResults, roles, savedOpening, historical };
+    return { state, count: timeline.count, opening, recentResults, timeline, savedOpening, historical };
   }
 
   preview(date: string, composition: Composition, id?: number, effective = false) {
-    const { state, count, opening, roles, savedOpening, historical } = this.replay({ date, id: id ?? Number.MAX_SAFE_INTEGER });
+    const { state, count, opening, timeline, savedOpening, historical } = this.replay({ date, id: id ?? Number.MAX_SAFE_INTEGER });
     validateComposition(composition, [...state.keys()], false, effective);
     const history = historical && historicalLineups(historical, date);
     const previous = effective ? history?.effective : history?.planned;
-    validateHiredKeepers(composition, hiredIds(state, previous));
+    validateHiredKeepers(composition, hiredIds(state, previous), effective ? history?.effective : undefined, historical?.result?.keepers);
     if (effective) validateFixedKeepers(composition, history ? historical?.result : undefined);
     const role = (player: number): Role => {
       if (effective && history && historical?.result?.keepers.some((entry) => entry.player === player && !entry.full)) {
@@ -398,7 +381,7 @@ export class Management {
     const seeded = withOpeningRatings(state, opening, role);
     if (effective && historical && history) for (const player of seeded.values()) {
       const cohort = savedOpening(historical, player.id);
-      if (cohort && !player.appearances) player.rating = openingRatings(state, roles, count, cohort)[role(player.id)];
+      if (cohort && !player.appearances) player.rating = timeline.openingRatings(state, cohort)[role(player.id)];
     }
     const measured = strength(composition, seeded);
     const sizeWarning = effective ? effectiveSizeWarning(composition) : null;

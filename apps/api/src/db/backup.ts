@@ -7,7 +7,7 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import type { RatingSnapshot } from '@idg/shared';
 import { model, type RatingState, RatingTimeline } from '../domain/rating.js';
 import { migrationsFolder } from './migrations.js';
-import { matchDate, matchRevision, matchSchema, playerSchema, storedEstimate, storedLineups, storedModel, storedRating, storedResultSchema, storedStrength,
+import { externalBackupDate, matchDate, matchRevision, matchSchema, playerSchema, storedEstimate, storedLineups, storedModel, storedRating, storedResultSchema, storedStrength,
   storedPlayerFields, storedPlayerRatings, validateDraftPlayers, validatePublication, validateStoredLiveCounts,
   validateStoredPlan, validateStoredResult } from '../domain/validation.js';
 
@@ -58,6 +58,9 @@ function sameEvaluation(actual: RatingSnapshot, expected: RatingSnapshot) {
 }
 
 function verifyHistory(db: Database.Database, version: number) {
+  if (version >= 4 && !externalBackupDate.safeParse(db.prepare('SELECT last_external_backup_at FROM settings WHERE id=1').pluck().get()).success) {
+    throw new Error('Data de confirmação do backup externo inválida.');
+  }
   // As consultas são montadas apenas com nomes fixos, conforme a versão da cópia.
   const arrays = ['selected'];
   const objects = ['planned', 'result', 'published', 'effective_strength', 'model'];
@@ -121,15 +124,18 @@ function verifyHistory(db: Database.Database, version: number) {
     const samples = db.prepare<[], { match_id: number; active_ids: string }>('SELECT match_id, active_ids FROM opening_cohorts');
     for (const row of samples.iterate()) checkSample(JSON.parse(row.active_ids), row.match_id);
   }
-  const datedSample = version >= 10 ? db.prepare<[number, number, string], string>(
-    'SELECT active_ids FROM opening_cohorts WHERE match_id=? AND player_id=? AND source_date=?').pluck() : undefined;
+  // A 0010 atribui a data da partida às amostras de resultados finalizados da 0009.
+  const sampleDate = version === 9 ? '(SELECT date FROM matches WHERE id=opening_cohorts.match_id)' : 'source_date';
+  const datedSample = version >= 9 ? db.prepare<[number, number, string], string>(
+    `SELECT active_ids FROM opening_cohorts WHERE match_id=? AND player_id=? AND ${sampleDate}=?`).pluck() : undefined;
   const links = db.prepare<[number], { player_id: number }>('SELECT player_id FROM match_players WHERE match_id = ?');
   const matches = db.prepare<[], {
     id: number; date: string; season: number; status: string; selected: string; planned: string; result: string | null;
-    revision: number; liveRevision: number; openingRoster: string | null;
+    revision: number; liveRevision: number; openingRoster: string | null; cancellation: string; requestKey: string | null;
     liveCounts: string; historicalLineups: string | null;
     published: string | null; lastPublished: string | null; strength: string | null; model: string | null;
-  }>(`SELECT id, date, season, status, selected, planned, result, published, model, effective_strength AS strength,
+  }>(`SELECT id, date, season, status, selected, planned, result, published, model, effective_strength AS strength, cancellation,
+      ${version >= 2 ? 'request_key' : 'NULL'} AS requestKey,
       ${version >= 5 ? 'live_counts' : "'[]'"} AS liveCounts,
       ${version >= 6 ? 'revision' : '0'} AS revision,
       ${version >= 9 ? 'live_revision' : '0'} AS liveRevision,
@@ -141,6 +147,12 @@ function verifyHistory(db: Database.Database, version: number) {
   const lastRating = new Map<number, RatingState>();
   const timeline = new RatingTimeline();
   for (const match of matches.iterate()) {
+    if (!matchSchema.shape.cancellation.safeParse(match.cancellation).success) {
+      throw new Error('Motivo de cancelamento inválido na partida #' + match.id + '.');
+    }
+    if (match.requestKey !== null && !matchSchema.shape.requestKey.safeParse(match.requestKey).success) {
+      throw new Error('Chave de criação inválida na partida #' + match.id + '.');
+    }
     if (!matchDate.safeParse(match.date).success || Number(match.date.slice(0, 4)) !== match.season) {
       throw new Error('Data ou temporada inválida na partida #' + match.id + '.');
     }
@@ -161,12 +173,12 @@ function verifyHistory(db: Database.Database, version: number) {
     let latest;
     try {
       if (confirmed || match.published !== null || match.lastPublished !== null) {
-        latest = validatePublication(match.published && JSON.parse(match.published));
+        latest = validatePublication(match.published && JSON.parse(match.published), registered);
         // A 0013 preenche a coluna criada vazia pela 0003. Até lá, confira a
         // divulgação herdada contra a data e a escalação confirmada abaixo.
         const inherited = version < 13 && match.lastPublished === null;
         if (!inherited && match.lastPublished !== match.published) {
-          latest = validatePublication(match.lastPublished && JSON.parse(match.lastPublished));
+          latest = validatePublication(match.lastPublished && JSON.parse(match.lastPublished), registered);
         }
       }
     } catch (cause) {
@@ -217,17 +229,19 @@ function verifyHistory(db: Database.Database, version: number) {
     } catch (cause) {
       throw new Error('Resultado inválido na partida #' + match.id + '.', { cause });
     }
-    const remaining = new Set(result.participants.map(p => p.player));
+    const remaining = new Map(result.participants.map(p => [p.player, p.role]));
     const recorded = new Map<number, RatingSnapshot>();
     for (const row of evaluations) {
       const previous = lastRating.get(row.player_id);
       const appearances = (previous?.appearances ?? 0) + 1;
       const snapshot = JSON.parse(row.snapshot);
+      const role = remaining.get(row.player_id);
+      // A amostra individual da data prevalece sobre a lista geral, como na gestão.
+      const individual = !previous || snapshot.openingActiveIds !== undefined
+        ? datedSample?.get(match.id, row.player_id, match.date) : undefined;
+      const sample = individual === undefined ? openingRoster : JSON.parse(individual);
       if (snapshot.openingActiveIds !== undefined) {
         checkSample(snapshot.openingActiveIds, match.id);
-        // Mesma precedência de Management.replay. A ordem dos ativos não altera a média.
-        const individual = datedSample?.get(match.id, row.player_id, match.date);
-        const sample = individual === undefined ? openingRoster : JSON.parse(individual);
         if (sample !== null && !isDeepStrictEqual(new Set(sample), new Set(snapshot.openingActiveIds))) {
           throw new Error('Amostra de estreia divergente na partida #' + match.id + ' para o jogador #' + row.player_id + '.');
         }
@@ -237,8 +251,17 @@ function verifyHistory(db: Database.Database, version: number) {
           parsed.data.appearances !== appearances || (previous && previous.rating !== parsed.data.before)) {
         throw new Error('Inconsistência nas avaliações da partida #' + match.id + '.');
       }
-      // Na estreia, use a referência histórica, independente dos ativos de hoje.
-      if (!previous) lastRating.set(row.player_id, { rating: parsed.data.before, appearances: 0, keeperRating: null });
+      if (!previous && role) {
+        // Cópias antigas podem ter a amostra apenas na avaliação. Nunca use os ativos de hoje.
+        const cohort = sample ?? snapshot.openingActiveIds;
+        if (effectiveModel.data.version === model.version && (cohort || timeline.count < model.calibrationGames)) {
+          const expected = timeline.openingRatings(lastRating, cohort ?? [])[role];
+          if (Math.abs(parsed.data.before - expected) > 1e-12) {
+            throw new Error('Nota de estreia divergente na partida #' + match.id + ' para o jogador #' + row.player_id + '.');
+          }
+        }
+        lastRating.set(row.player_id, { rating: parsed.data.before, appearances: 0, keeperRating: null });
+      }
       recorded.set(row.player_id, snapshot);
     }
     if (remaining.size) throw new Error('Faltam avaliações na partida #' + match.id + '.');

@@ -74,12 +74,12 @@ O **goleiro fixo do grupo** e o **goleiro de aluguel** jogam a partida inteira e
 - No gol, a referência por equipe é a média dos jogos anteriores do mesmo formato, com cinco gols por equipe como estimativa inicial de peso equivalente a quatro partidas. Cada ponto de força da linha adversária acima ou abaixo de 50,00 aumenta ou reduz a expectativa em 1%. Somam-se os gols esperados pelo tempo em cada lado e os sofridos atribuíveis nos mesmos períodos.
 - A nota no gol é limitada a 0–100 e calculada por `50 + 10 × (esperados − sofridos)`. A força específica se aproxima da nota à taxa `1 / min(10, 4 + jogos no gol incluindo o atual)`. O modelo mantém referências separadas para fixo do grupo (50,00) e aluguel (70,00). A força coletiva do revezamento permanece em 40,00.
 - Antes de finalizar um rascunho ou uma partida confirmada, use **Remover atuação provisória** para descartar um registro antigo em branco. Confirme a remoção e salve a partida. O placar e os eventos são mantidos.
-- Nas partidas finalizadas, as atuações parciais antigas preservam as atribuições e a ponderação histórica. Nenhum novo lançamento exige controle de tempo.
+- Nas partidas finalizadas, as atuações parciais antigas preservam as atribuições e a ponderação histórica. Se o mesmo goleiro de aluguel já tinha períodos registrados nos dois times, a gestão exibe **Jogou nos dois** e permite corrigir ou recuperar o resultado mantendo esses períodos. Partidas novas continuam exigindo um único time por goleiro de aluguel.
 - Ao migrar ou iniciar a API com resultados de outra versão, o sistema recalcula o histórico efetivo em ordem cronológica dentro de uma transação. Preserva os dados e parâmetros das escalações publicadas. Valide uma cópia do banco e a calibração antes da [liberação operacional](./deploy/README.md#7-aprovação-da-calibração).
 
 ## Verificação
 
-Cada correção segue a [regra permanente de regressão](AGENTS.md). Registre por falha como o mesmo teste reproduziu o defeito na revisão anterior e passou na corrigida. Consulte a [validação das sete falhas de 65f7279](docs/regressao-65f7279.md) e a [regressão das seis falhas encontradas em bb66937](docs/regressao-bb66937.md).
+Cada correção segue a [regra permanente de regressão](AGENTS.md). Registre por falha como o mesmo teste reproduziu o defeito na revisão anterior e passou na corrigida. Consulte os registros de [65f7279](docs/regressao-65f7279.md), [bb66937](docs/regressao-bb66937.md) e [3ae0487](docs/regressao-3ae0487.md).
 
 ```sh
 pnpm exec playwright install chromium

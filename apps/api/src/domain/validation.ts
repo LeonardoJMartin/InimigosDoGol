@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Composition, Goal, HistoricalLineups, Match, MatchInput, Player, PlayerCount, Result, Side } from '@idg/shared';
-import { effectiveKeepers, goalSide, opposite, sides } from './rating.js';
+import { effectiveKeepers, goalSide, opposite, sides, teamStrength } from './rating.js';
 
 const id = z.number().int().positive().safe();
 const side = z.enum(['A', 'B']);
@@ -13,6 +13,7 @@ const count = z.number().int().min(0).max(200);
 const countsSchema = z.array(z.object({ side, player: id, goals: count, assists: count, ownGoals: count }).strict()).max(200);
 export const matchDate = z.iso.date().refine((value) => Number(value.slice(0, 4)) >= 2027, 'A temporada inicial é 2027.');
 export const matchRevision = z.number().int().nonnegative();
+export const externalBackupDate = z.iso.datetime({ offset: true }).refine(value => Number.isFinite(Date.parse(value))).nullable();
 export const countChangeSchema = z.object({ actionId: z.uuid(), revision: matchRevision, liveRevision: matchRevision, side, player: id,
   field: z.enum(['goals', 'assists', 'ownGoals']), delta: z.union([z.literal(1), z.literal(-1)]) }).strict();
 const participant = z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']) }).strict();
@@ -81,10 +82,18 @@ export function hiredIds(players: Map<number, Player>, historical?: Composition)
   return hired;
 }
 
-export function validateHiredKeepers(composition: Composition, hired: Set<number>) {
+export function validateHiredKeepers(composition: Composition, hired: Set<number>,
+  historical?: Composition, periods: Result['keepers'] = []) {
+  // A prévia e a edição só podem repetir os dois vínculos parciais já comprovados.
+  const shared = composition.A.keeper;
+  const legacy = shared !== null && historical && sides.every(side =>
+    composition[side].mode === 'hired' && composition[side].keeper === shared &&
+    historical[side].mode === 'hired' && historical[side].keeper === shared && historical[side].players.includes(shared) &&
+    periods.some(entry => !entry.full && entry.side === side && entry.player === shared));
   for (const side of sides) {
     const team = composition[side];
     for (const id of team.players) {
+      if (legacy && id === shared) continue;
       if (!hired.has(id) && !(team.mode === 'hired' && team.keeper === id)) continue;
       require(team.mode === 'hired' && team.keeper === id && !composition[opposite(side)].players.includes(id),
         'O goleiro de aluguel deve ficar exclusivamente no gol de um time, sem revezamento.');
@@ -219,7 +228,8 @@ export const storedModel = strengthParameters.extend({
 // Apenas os campos utilizados da publicação, inclusive nas versões antigas do modelo.
 const publicationSchema = z.object({
   date: matchDate, composition: compositionSchema, strength: storedStrength, version: z.string().min(1),
-  ratings: z.array(z.object({ id, positions: playerSchema.shape.positions, rating })),
+  ratings: z.array(z.object({ id, positions: playerSchema.shape.positions, rating,
+    keeperRating: rating.nullable(), keeperByMode: strengthParameters.shape.keeperReferences.optional() })),
   parameters: strengthParameters,
 });
 
@@ -238,17 +248,22 @@ export function validateStoredLiveCounts(value: unknown, planned: Composition, s
   validateCounts(counts, planned, { A: countedScore(counts, 'A'), B: countedScore(counts, 'B') });
 }
 
-export function validatePublication(value: unknown) {
+export function validatePublication(value: unknown, registered: ReadonlySet<number>) {
   const publication = publicationSchema.parse(value);
   // A primeira divulgação pode ter atletas diferentes da lista atual.
   const roster = publication.ratings.map(row => row.id);
-  require(unique(roster) && publication.version === publication.parameters.version, 'Publicação inconsistente.');
+  require(unique(roster) && roster.every(id => registered.has(id)) &&
+    publication.version === publication.parameters.version, 'Publicação inconsistente.');
   validateComposition(publication.composition, roster, true, false, publication.version);
-  const { strength, parameters: { weights } } = publication;
+  const { strength, composition, parameters } = publication;
+  const players = new Map(publication.ratings.map(row => [row.id, row]));
   // Use os pesos da divulgação e tolere apenas ruído de ponto flutuante.
   for (const side of sides) {
     const { line, keeper, total } = strength[side];
-    require(Math.abs(total - (weights.line * line + weights.goalkeeper * keeper)) <= 1e-12,
+    const expected = teamStrength(composition[side], composition.format, players, parameters);
+    require(expected.line !== null && expected.keeper !== null && expected.total !== null &&
+      Math.abs(line - expected.line) <= 1e-12 && Math.abs(keeper - expected.keeper) <= 1e-12 &&
+      Math.abs(total - expected.total) <= 1e-12,
       'Força publicada incompatível com os componentes do time ' + side + '.');
   }
   require(Math.abs(strength.difference - Math.abs(strength.A.total - strength.B.total)) <= 1e-12,
@@ -356,7 +371,7 @@ export function validateMatch(input: MatchInput, players: Map<number, Player>, p
     if (input.result) {
       const { composition, keepers } = input.result;
       const hired = hiredIds(players, historical?.effective);
-      validateHiredKeepers(composition, hired);
+      validateHiredKeepers(composition, hired, historical?.effective, previous?.result?.keepers);
       for (const entry of keepers) {
         const team = composition[entry.side];
         // automaticRoles já conferiu jogador, lado, duração, modalidade e gols

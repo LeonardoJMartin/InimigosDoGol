@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Composition, MatchInput, PlayerInput, Result } from '@idg/shared';
 import { openDatabase } from '../src/db/client.js';
 import { applyMigrations } from '../src/db/migrations.js';
+import { verifyConnection } from '../src/db/backup.js';
 import { matches } from '../src/db/schema.js';
 import { Management } from '../src/domain/service.js';
 import { buildApp } from '../src/app.js';
@@ -33,6 +34,120 @@ describe('Gestão e reprocessamento', () => {
     for (let i = 1; i <= 11; i++) management.savePlayer({ ...player, name: 'Atleta ' + i });
   });
   afterEach(() => database.sqlite.close());
+
+  it.each(['correção', 'recuperação'])('3AE-R2 preserva o aluguel parcial nos dois times na %s', scenario => {
+    const planned: Composition = { format: 4, A: team([1, 2, 3, 4]), B: team([5, 6, 7, 8]) };
+    const shared = { ...planned, A: team([1, 2, 3, 4], 'hired', 1), B: team([1, 5, 6, 7, 8], 'hired', 1) };
+    const partial = result(shared);
+    partial.goals[0]!.author = 2;
+    partial.goals[0]!.concededBy = 1;
+    partial.keepers = [{ player: 1, side: 'A', full: false, minutes: 30 }, { player: 1, side: 'B', full: false, minutes: 30 }];
+    const input = { ...match(undefined, planned), status: 'finalized' as const, result: partial };
+    const old = historicalMatch(database, management, input);
+    expect(verifyConnection(database.sqlite)).toBe('a0-j11-p1');
+    expect(() => management.preview(input.date, shared, undefined, true)).toThrow(/aluguel/);
+    expect(() => management.saveMatch(input)).toThrow(/períodos históricos/);
+    const saved = scenario === 'correção' ? old : management.cancelMatch(old.id, old.revision, '', []);
+    expect.soft(() => management.preview(input.date, shared, saved.id, true)).not.toThrow();
+    const edit = { ...input, result: { ...partial, teamNames: { A: 'Verde', B: 'Branco' } } };
+    const save = (data: Result) => management.saveMatch({ ...edit, result: data }, saved.id, saved.revision);
+    expect(() => save({ ...partial, keepers: partial.keepers.slice(1) })).toThrow(/períodos históricos/);
+    expect(() => save({ ...partial, goals: [{ ...partial.goals[0]!, concededBy: null }] })).toThrow(/gols atribuídos/);
+    expect(() => save(edit.result)).not.toThrow();
+    const updated = management.match(saved.id);
+    expect(updated.result).toEqual(edit.result);
+    expect(updated.ratings).toEqual(old.ratings);
+    expect(management.preview(input.date, shared, saved.id, true).strength).toEqual(old.effectiveStrength);
+    expect(verifyConnection(database.sqlite)).toBe('a0-j11-p1');
+  });
+
+  it.each(['linha', 'gol'])('3AE-R4 verifica a nota de estreia pela amostra histórica de %s', async role => {
+    await provisionAdmin(database, config, 'qa@example.test', 'test-only-password', 'QA');
+    const normal: Composition = { format: 4, A: team([1, 2, 3, 4]), B: team([5, 6, 7, 8]) };
+    if (role === 'gol') normal.B = team([5, 6, 7, 8], 'fixed', 5);
+    function play(day: number, planned = normal) {
+      const data = result(planned);
+      data.goals[0]!.author = 2;
+      return management.saveMatch({ ...match('2027-01-' + String(day).padStart(2, '0'), planned), status: 'finalized', result: data });
+    }
+    for (let day = 1; day <= 10; day++) play(day);
+    const debut = { ...normal, A: role === 'gol' ? team([1, 2, 3, 4, 9], 'fixed', 9) : team([1, 2, 3, 4, 9]) };
+    const game = play(11, debut);
+    const before = game.ratings.find(p => p.player === 9)!.before;
+    const preview = () => management.preview(game.date, debut, game.id, true).players.find(p => p.id === 9)!.rating;
+    const verify = () => verifyConnection(database.sqlite, { restore: true });
+    expect(verify()).toBe('a1-j11-p11');
+    expect(preview()).toBe(before);
+    const sample = role === 'gol' ? '[1,2,3,4,9]' : '[5,6,7,8,9]';
+    database.sqlite.exec(`SAVEPOINT defect;
+      UPDATE opening_cohorts SET active_ids='${sample}' WHERE player_id=9;
+      UPDATE rating_history SET snapshot=json_set(snapshot,'$.openingActiveIds',json('${sample}')) WHERE player_id=9`);
+    expect(preview()).not.toBeCloseTo(before);
+    expect.soft(verify).toThrow(/estreia.*#11.*#9/i);
+    database.sqlite.exec("UPDATE rating_history SET snapshot=json_remove(snapshot,'$.openingActiveIds') WHERE player_id=9");
+    expect.soft(verify).toThrow(/estreia.*#11.*#9/i);
+    database.sqlite.exec(`UPDATE matches SET opening_roster='${sample}' WHERE id=11;
+      UPDATE opening_cohorts SET source_date=NULL WHERE player_id=9`);
+    expect.soft(verify).toThrow(/estreia.*#11.*#9/i);
+    database.sqlite.exec('ROLLBACK TO defect; RELEASE defect');
+    // A amostra individual da data prevalece sobre a lista geral e o cadastro atual.
+    database.sqlite.exec(`UPDATE matches SET opening_roster='${sample}' WHERE id=11; UPDATE players SET active=0 WHERE id=5`);
+    expect(verify()).toBe('a1-j11-p11');
+    play(12);
+    expect(management.match(game.id).ratings).toEqual(game.ratings);
+    expect(verify()).toBe('a1-j11-p12');
+  });
+
+  it('3AE-R4 confere antes da migração a amostra que a 0010 vinculará à data da finalização', () => {
+    const planned = { ...composition, A: team([1, 2, 3, 4]) };
+    for (let i = 0; i < 10; i++) {
+      management.saveMatch({ ...match(undefined, planned), status: 'finalized', result: result(planned) });
+    }
+    const game = management.saveMatch({ ...match(), status: 'finalized', result: result() });
+    const { sqlite } = database;
+    // Reconstitui o esquema 0009 apenas no SQLite em memória, sem source_date.
+    sqlite.exec(`DROP TABLE newcomer_estimates;
+      DROP TABLE player_creations;
+      ALTER TABLE matches DROP COLUMN opening_roster;
+      ALTER TABLE matches DROP COLUMN opening_review;
+      ALTER TABLE matches DROP COLUMN history_review;
+      ALTER TABLE matches DROP COLUMN historical_lineups;
+      ALTER TABLE opening_cohorts DROP COLUMN source_date;
+      DELETE FROM __drizzle_migrations WHERE created_at IN
+        (SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 4)`);
+    const verify = () => verifyConnection(sqlite);
+    expect(verify()).toBe('a0-j11-p11');
+    sqlite.exec('SAVEPOINT defect');
+    expect(sqlite.prepare("UPDATE opening_cohorts SET active_ids='[6,7,8,9]' WHERE player_id=9").run().changes).toBe(1);
+    expect.soft(verify).toThrow(/estreia.*#11.*#9/i);
+    sqlite.exec('ROLLBACK TO defect; RELEASE defect');
+    applyMigrations(database);
+    expect(verify()).toBe('a0-j11-p11');
+    expect(management.match(game.id).ratings).toEqual(game.ratings);
+  });
+
+  it('3AE-R5 aceita inativo na publicação original após substituição e mudança dos ratings', () => {
+    const input = { ...match(), status: 'confirmed' as const };
+    const original = management.saveMatch(input);
+    const planned = { ...composition, A: team([1, 2, 3, 4, 10]) };
+    management.saveMatch({ ...match(undefined, planned), status: 'confirmed' }, original.id, original.revision);
+    management.saveMatch({ ...match('2027-01-02', planned), status: 'finalized', result: result(planned) });
+    database.sqlite.exec('UPDATE players SET active=0 WHERE id=9');
+    expect(verifyConnection(database.sqlite)).toBe('a0-j11-p2');
+    expect(management.match(original.id).published).toEqual(original.published);
+  });
+
+  it('3AE-R5b confere a força no gol com a estimativa publicada da modalidade', () => {
+    management.saveMatch({ ...match(), status: 'finalized', result: result() });
+    const game = management.saveMatch({ ...match('2027-01-06'), status: 'confirmed' });
+    expect(verifyConnection(database.sqlite)).toBe('a0-j11-p2');
+    const publication = game.published!;
+    const keeper = publication.ratings.find(p => p.id === 5)!;
+    expect(keeper.keeperByMode!.hired).toBe(publication.strength.B.keeper);
+    keeper.keeperByMode!.hired = 1;
+    database.sqlite.prepare('UPDATE matches SET published=? WHERE id=?').run(JSON.stringify(publication), game.id);
+    expect(() => verifyConnection(database.sqlite)).toThrow(/publicação.*#2/i);
+  });
 
   it('B129-R03 corrige e recupera o período parcial de aluguel sem permitir novos períodos', () => {
     const partial = result();
