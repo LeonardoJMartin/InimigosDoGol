@@ -53,4 +53,20 @@ pwsh -NoProfile -File deploy/test/manifest.ps1
 bash deploy/test/activation.sh
 ```
 
-As evidências são locais. A publicação permanece bloqueada até a aprovação do CI no commit que gerar os artefatos, conforme [AGENTS.md](../AGENTS.md). Nenhum ambiente de produção foi acessado.
+## Seleção da partida no teste de gestão
+
+As duas tentativas do [CI nº 39](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/52808555111) em `fd6876b6f57b6ad273020313ea671520d942f6f8` terminaram com 53 testes Playwright aprovados e o cenário móvel de gestão acima de 90 segundos. O fluxo móvel sozinho passou. Na reprodução local com dois processos, o registro do Playwright mostrou que o clique em “Como os times são calculados?” ficou aguardando um elemento oculto.
+
+**Entrada e resultado esperado** — Em `e2e/management.spec.ts`, executar primeiro o cenário de computador, que cancela a partida de 05/01/2027, e depois o de celular, que confirma a de 12/01/2027. O visitante deve abrir a explicação da partida confirmada e consultar os pesos e as referências dessa escalação.
+
+**Reprodução e correção** — Antes de trocar o seletor, acrescentamos `expect(explanation).toBeVisible()` antes do clique. Em `fd6876b`, a asserção falhou no celular com `Expected: visible` e `Received: hidden`. O primeiro texto da página pertencia à escalação recolhida de 05/01. Restringimos os seletores ao cartão com o título da data em teste. A mesma asserção e as verificações do conteúdo passaram nos dois projetos, com 25,1 s no computador e 27,9 s no celular. A aplicação e os limites de tempo permaneceram iguais.
+
+Comando executado nas duas versões com bancos descartáveis e diretórios de saída distintos (respectivamente `qa-serial-fd6876b` e `qa-serial-green-fd6876b`).
+
+```powershell
+$env:PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN='false'
+$env:NODE_ENV='test'
+node node_modules/@playwright/test/cli.js test e2e/management.spec.ts --workers=1 --output=.artifacts/qa-serial-fd6876b
+```
+
+Após o ajuste, repetimos os cinco comandos da seção anterior. Todos retornaram 0, com 157 testes Vitest, 54 testes Playwright e os quatro testes de publicação aprovados. A publicação depende da aprovação do CI no commit que gerar os artefatos, conforme [AGENTS.md](../AGENTS.md).
