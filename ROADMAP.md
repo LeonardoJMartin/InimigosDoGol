@@ -43,7 +43,7 @@ A revisão das alterações sobre `c15dc6c` identificou quatro falhas na recuper
 | 5 | Calibração e liberação da escalação inteligente | Modelo 1.2.1 em produção. Coleta em 0 de 10 partidas válidas. Calibração e liberação pendentes |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
-**Produção em 30/12/2026** — Às 2h54 de Brasília, a VPS Oracle passou a executar a [versão `65f7279`](#publicação-das-correções-em-30-de-dezembro-de-2026), com preservação das estimativas anuais de rating e verificação do banco antes da ativação.
+**Produção em 30/12/2026** — Às 12h40 de Brasília, a VPS Oracle passou a executar a [versão `98950d1`](#publicação-das-nove-correções-em-30-de-dezembro-de-2026), com nove correções de restauração, gestão, consulta pública e ativação.
 
 A coleta começará com a primeira partida da temporada de 2027. A ativação do sorteio inteligente dependerá de pelo menos dez partidas realizadas e finalizadas, 4 × 4 ou 5 × 5, e da validação do algoritmo. Semanas sem jogo e cancelamentos poderão estender o período de coleta.
 
@@ -318,6 +318,16 @@ O [CI nº 32](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/5276
 **QA automatizado em produção** — Passaram 20 navegações por HTTPS em computador e celular emulado, a separação dos domínios e a comparação dos 48 arquivos servidos com os pacotes do CI. As rotas da gestão exigiram login. Caddy, MyFinances e o túnel mantiveram os mesmos processos. Após os testes, a API usava 103 MiB de RSS e a VPS tinha 460 MiB de memória disponível e 33 GiB livres em disco.
 
 **QA em restauração isolada** — A API publicada passou em login, repetição do cadastro sem duplicação, prévia, confirmação da escalação, finalização, correção e logout. A edição desatualizada recebeu HTTP 409 e a sessão encerrada recebeu HTTP 401. Em 100 consultas públicas, o placar corrigido e a posição original coincidiram com os valores esperados. O processo de teste atingiu 180,4 MiB de RSS. A cópia foi removida e a saúde e o inventário de produção foram reconferidos.
+
+### Publicação das nove correções em 30 de dezembro de 2026
+
+O [CI nº 35](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/52781897283) aprovou o [commit `98950d1`](https://github.com/LeonardoJMartin/InimigosDoGol/commit/98950d137410962593813f9cb8e7d6daae6cdbc3) após a [reprodução das nove falhas](docs/regressao-4e56a40.md). Passaram o `pnpm check` com 143 testes Vitest e 34 testes Playwright e os quatro testes de publicação. Os hashes dos quatro ZIPs coincidiram com os do GitHub. A Oracle conferiu o manifesto da tentativa 1, validou as migrações em uma cópia isolada e substituiu `4e56a40` às 15h40 UTC.
+
+**Dados e recuperação** — O banco e as cópias `pre-deploy-20261230T154043Z-98950d137410962593813f9cb8e7d6daae6cdbc3.sqlite` e `daily-20261230T154142Z.sqlite` passaram em `verify-restore` com três administradores, 17 jogadores e nenhuma partida. As 17 tabelas coincidiram antes e depois da ativação. A cópia externa criptografada já existente apresentou, após descriptografia em memória, o mesmo SHA-256 dos backups diários das 15h39 e 15h41 UTC. A confirmação manual permaneceu inalterada e o agendamento de backup voltou a ficar ativo.
+
+**QA automatizado aprovado em produção** — As 20 navegações por HTTPS em computador e celular emulado passaram. Os 48 arquivos servidos coincidiram com os do CI. A gestão exigiu login e as rotas permaneceram separadas por domínio. A API respondeu à verificação de saúde. Caddy, MyFinances e o túnel mantiveram os mesmos processos. Após os testes, a API usava 132 MiB de RSS e a VPS tinha 465 MiB de memória disponível e 36 GiB livres em disco.
+
+**QA aprovado em restauração isolada** — A API publicada passou nos testes de login, cadastro repetido sem duplicação, prévia, confirmação, finalização, correção e logout. A edição desatualizada recebeu HTTP 409 e o acesso após logout recebeu HTTP 401. As 100 consultas públicas refletiram o placar e o gol corrigidos. O processo de teste atingiu 161 MiB de RSS. A cópia descartável foi removida e o inventário de produção foi reconferido.
 
 ## Etapa 6 — Evolução e fechamento anual
 
