@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import Database from 'better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
+import type { RatingSnapshot } from '@idg/shared';
+import { model, type RatingState, RatingTimeline } from '../domain/rating.js';
 import { migrationsFolder } from './migrations.js';
-import { matchDate, storedLineups, storedModel, storedRating, storedResultSchema, storedStrength,
+import { matchDate, matchRevision, matchSchema, playerSchema, storedLineups, storedModel, storedRating, storedResultSchema, storedStrength,
   validatePublication, validateStoredLiveCounts, validateStoredPlan, validateStoredResult } from '../domain/validation.js';
 
 function verifySchema(db: Database.Database) {
@@ -42,6 +44,18 @@ function verifySchema(db: Database.Database) {
   return versions.length - 1;
 }
 
+function sameEvaluation(actual: RatingSnapshot, expected: RatingSnapshot) {
+  // A versão 1.2.1 já ponderou os goleiros em minutos e em frações de jogo.
+  // Tolere apenas ruído numérico na reprodução, sem arredondar o histórico.
+  const same = (a: number | null | undefined, b: number | null | undefined) =>
+    a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-12);
+  return actual.version === expected.version && same(actual.after, expected.after) &&
+    same(actual.performance, expected.performance) && actual.keeperMinutes === expected.keeperMinutes &&
+    same(actual.keeperBefore, expected.keeperBefore) && same(actual.keeperAfter, expected.keeperAfter) &&
+    same(actual.keeperExpectedGoals, expected.keeperExpectedGoals) &&
+    (['fixed', 'hired', 'rotation'] as const).every(mode => same(actual.keeperByMode?.[mode], expected.keeperByMode?.[mode]));
+}
+
 function verifyHistory(db: Database.Database, version: number) {
   // As consultas são montadas apenas com nomes fixos, conforme a versão da cópia.
   const arrays = ['selected'];
@@ -61,22 +75,58 @@ function verifyHistory(db: Database.Database, version: number) {
   checkJson('matches', arrays, objects);
   checkJson('rating_history', [], ['snapshot']);
   if (version >= 9) checkJson('opening_cohorts', ['active_ids'], []);
+
+  const roster = db.prepare<[], { id: number; positions: string; rating: number; appearances: number }>(
+    'SELECT id, positions, rating, appearances FROM players').all();
+  const registered = new Set(roster.map(player => player.id));
+  for (const { id, positions } of roster) {
+    if (!playerSchema.shape.positions.safeParse(JSON.parse(positions)).success) {
+      throw new Error('Posições inválidas no cadastro do jogador #' + id + '.');
+    }
+  }
+  function checkSample(ids: unknown, matchId: number) {
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
+        ids.some(id => !Number.isSafeInteger(id) || id <= 0 || !registered.has(id))) {
+      throw new Error('Amostra de estreia inválida na partida #' + matchId + '.');
+    }
+  }
+  if (version >= 9) {
+    const samples = db.prepare<[], { match_id: number; active_ids: string }>('SELECT match_id, active_ids FROM opening_cohorts');
+    for (const row of samples.iterate()) checkSample(JSON.parse(row.active_ids), row.match_id);
+  }
+  const links = db.prepare<[number], { player_id: number }>('SELECT player_id FROM match_players WHERE match_id = ?');
   const matches = db.prepare<[], {
     id: number; date: string; season: number; status: string; selected: string; planned: string; result: string | null;
+    revision: number; liveRevision: number; openingRoster: string | null;
     liveCounts: string; historicalLineups: string | null;
     published: string | null; lastPublished: string | null; strength: string | null; model: string | null;
   }>(`SELECT id, date, season, status, selected, planned, result, published, model, effective_strength AS strength,
       ${version >= 5 ? 'live_counts' : "'[]'"} AS liveCounts,
+      ${version >= 6 ? 'revision' : '0'} AS revision,
+      ${version >= 9 ? 'live_revision' : '0'} AS liveRevision,
+      ${version >= 12 ? 'opening_roster' : 'NULL'} AS openingRoster,
       ${version >= 10 ? 'historical_lineups' : 'NULL'} AS historicalLineups,
       ${version >= 3 ? 'last_published' : 'published'} AS lastPublished FROM matches ORDER BY date, id`);
   const ratings = db.prepare<[number], { player_id: number; snapshot: string }>(
     'SELECT player_id, snapshot FROM rating_history WHERE match_id = ?');
-  const lastRating = new Map<number, { rating: number; appearances: number }>();
+  const lastRating = new Map<number, RatingState>();
+  const timeline = new RatingTimeline();
   for (const match of matches.iterate()) {
     if (!matchDate.safeParse(match.date).success || Number(match.date.slice(0, 4)) !== match.season) {
       throw new Error('Data ou temporada inválida na partida #' + match.id + '.');
     }
-    const selected = JSON.parse(match.selected);
+    if (!matchSchema.shape.status.safeParse(match.status).success) {
+      throw new Error('Situação inválida na partida #' + match.id + '.');
+    }
+    if (!matchRevision.safeParse(match.revision).success || !matchRevision.safeParse(match.liveRevision).success) {
+      throw new Error('Revisão inválida na partida #' + match.id + '.');
+    }
+    if (match.openingRoster !== null) checkSample(JSON.parse(match.openingRoster), match.id);
+    const selected: number[] = JSON.parse(match.selected);
+    const linked = new Set(links.all(match.id).map(row => row.player_id));
+    if (selected.length !== linked.size || selected.some(id => !registered.has(id) || !linked.has(id))) {
+      throw new Error('Seleção divergente dos jogadores vinculados à partida #' + match.id + '.');
+    }
     const confirmed = match.status === 'confirmed';
     let latest;
     try {
@@ -115,10 +165,12 @@ function verifyHistory(db: Database.Database, version: number) {
       }
       continue;
     }
-    if (!storedModel.safeParse(match.model && JSON.parse(match.model)).success) {
+    const effectiveModel = storedModel.safeParse(match.model && JSON.parse(match.model));
+    if (!effectiveModel.success) {
       throw new Error('Modelo efetivo inválido na partida #' + match.id + '.');
     }
-    if (!storedStrength.safeParse(match.strength && JSON.parse(match.strength)).success) {
+    const effectiveStrength = storedStrength.safeParse(match.strength && JSON.parse(match.strength));
+    if (!effectiveStrength.success) {
       throw new Error('Força efetiva inválida na partida #' + match.id + '.');
     }
     let result;
@@ -128,21 +180,43 @@ function verifyHistory(db: Database.Database, version: number) {
       throw new Error('Resultado inválido na partida #' + match.id + '.', { cause });
     }
     const remaining = new Set(result.participants.map(p => p.player));
+    const recorded = new Map<number, RatingSnapshot>();
     for (const row of evaluations) {
       const previous = lastRating.get(row.player_id);
       const appearances = (previous?.appearances ?? 0) + 1;
-      const parsed = storedRating.safeParse(JSON.parse(row.snapshot));
+      const snapshot = JSON.parse(row.snapshot);
+      if (snapshot.openingActiveIds !== undefined) checkSample(snapshot.openingActiveIds, match.id);
+      const parsed = storedRating.safeParse(snapshot);
       if (!parsed.success || parsed.data.player !== row.player_id || !remaining.delete(row.player_id) ||
           parsed.data.appearances !== appearances || (previous && previous.rating !== parsed.data.before)) {
         throw new Error('Inconsistência nas avaliações da partida #' + match.id + '.');
       }
-      lastRating.set(row.player_id, { rating: parsed.data.after, appearances });
+      // Na estreia, use a referência histórica, independente dos ativos de hoje.
+      if (!previous) lastRating.set(row.player_id, { rating: parsed.data.before, appearances: 0, keeperRating: null });
+      recorded.set(row.player_id, snapshot);
     }
     if (remaining.size) throw new Error('Faltam avaliações na partida #' + match.id + '.');
+    // O modelo atual não pode reproduzir parâmetros de versões anteriores.
+    if (effectiveModel.data.version === model.version) {
+      const { teams, snapshots } = timeline.calculate(result, lastRating);
+      if (!isDeepStrictEqual(teams, effectiveStrength.data)) {
+        throw new Error('Força efetiva divergente da escalação na partida #' + match.id + '.');
+      }
+      for (const expected of snapshots) {
+        const actual = recorded.get(expected.player)!;
+        if (!sameEvaluation(actual, expected)) {
+          throw new Error('Avaliações divergentes do resultado da partida #' + match.id + ' para o jogador #' + expected.player + '.');
+        }
+      }
+    }
+    timeline.record(result, recorded.values());
+    for (const snapshot of recorded.values()) {
+      lastRating.set(snapshot.player, { rating: snapshot.after, appearances: snapshot.appearances,
+        keeperRating: snapshot.keeperAfter, keeperByMode: snapshot.keeperByMode });
+    }
   }
   // Use a mesma precisão do motor ao comparar o encerramento com o cadastro.
-  const roster = db.prepare<[], { id: number; rating: number; appearances: number }>('SELECT id, rating, appearances FROM players');
-  for (const { id, rating, appearances } of roster.iterate()) {
+  for (const { id, rating, appearances } of roster) {
     const last = lastRating.get(id);
     if (appearances !== (last?.appearances ?? 0)) {
       throw new Error('Participações divergentes do histórico do jogador #' + id + '.');

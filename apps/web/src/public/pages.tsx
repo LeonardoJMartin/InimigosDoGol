@@ -35,20 +35,34 @@ const rankingMetrics = [
 ] as const satisfies readonly (readonly [Metric, string])[];
 type RankingMetric = typeof rankingMetrics[number][0];
 
-export function PublicData({ title, children, annual = false, admin = false }: { title?: string; children: (data: PublicSeason) => ReactNode; annual?: boolean; admin?: boolean }) {
+function useLineupRefresh(lineupKey?: string) {
+  const { key } = useLocation();
+  const [focus, setFocus] = useState(0);
+  useEffect(() => {
+    if (lineupKey === undefined) return;
+    const refresh = () => setFocus(previous => previous + 1);
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [lineupKey]);
+  return lineupKey === undefined ? undefined : key + '/' + focus + '/' + lineupKey;
+}
+
+export function PublicData({ title, children, annual = false, admin = false, lineupKey }: { title?: string; children: (data: PublicSeason) => ReactNode; annual?: boolean; admin?: boolean; lineupKey?: string }) {
   const [search, setSearch] = useSearchParams();
   const { hash } = useLocation();
   const requested = search.get('temporada');
   const season = annual && requested === 'all' ? '' : requested ?? '';
   const [state, setState] = useState<{ data?: PublicSeason; error?: string; season: string }>({ season });
   const [retry, setRetry] = useState(0);
+  const refresh = useLineupRefresh(lineupKey);
   useEffect(() => {
-    let current = true;
-    void api<PublicSeason>((admin ? 'admin/statistics' : 'public/season') + (season ? '?season=' + encodeURIComponent(season) : ''))
-      .then((data) => { if (current) setState({ data, season }); })
-      .catch(() => { if (current) setState({ error: 'Não foi possível carregar as informações.', season }); });
-    return () => { current = false; };
-  }, [season, retry, admin]);
+    const controller = new AbortController();
+    const path = (admin ? 'admin/statistics' : 'public/season') + (season ? '?season=' + encodeURIComponent(season) : '');
+    void api<PublicSeason>(path, 'GET', undefined, controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setState({ data, season }); })
+      .catch(() => { if (!controller.signal.aborted) setState({ error: 'Não foi possível carregar as informações.', season }); });
+    return () => controller.abort();
+  }, [season, retry, admin, refresh]);
   const data = state.season === season ? state.data : undefined;
   useEffect(() => {
     if (data && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
@@ -147,16 +161,18 @@ function LineupCard({ match, data }: { match: PublicMatch; data: PublicSeason })
 }
 function Empty({ children }: { children: ReactNode }) { return <Card className="empty-state"><p>{children}</p></Card>; }
 
-export function PublicHome({ items }: { items: NavigationItem[] }) {
+export function PublicHome({ items, lineupKey }: { items: NavigationItem[]; lineupKey: string }) {
+  const refresh = useLineupRefresh(lineupKey);
   const [data, setData] = useState<HomeSummary>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    void api<HomeSummary>('public/home', 'GET', undefined, controller.signal).then(setData)
+    void api<HomeSummary>('public/home', 'GET', undefined, controller.signal)
+      .then(summary => { if (!controller.signal.aborted) { setData(summary); setFailed(false); } })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [retry]);
+  }, [retry, refresh]);
   const { next, latest } = data ?? {};
   return <Home items={items}>
     {failed ? <p role="alert">Não foi possível carregar o resumo. <button className="public-link"
@@ -167,8 +183,8 @@ export function PublicHome({ items }: { items: NavigationItem[] }) {
     </div></section>}
   </Home>;
 }
-export function LineupsPage() {
-  return <PublicData title="Escalação">{(data) => {
+export function LineupsPage({ lineupKey }: { lineupKey: string }) {
+  return <PublicData title="Escalação" lineupKey={lineupKey}>{(data) => {
     const matches = data.matches.filter((match) => match.status !== 'finalized');
     return <div className="public-stack"><Calibration data={data} />{matches.length ? matches.map((match) => <LineupCard key={match.id} match={match} data={data} />) : <Empty>Nenhuma escalação divulgada no período.</Empty>}</div>;
   }}</PublicData>;

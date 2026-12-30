@@ -1,4 +1,5 @@
 import { formatRating } from '../lib/format-rating';
+import { localMatchDate } from '../lib/local-date';
 import { useEffect, useRef, useState } from 'react';
 import type { Composition, CountField, Match, MatchInput, MatchStatus, Player, Preview, Side } from '@idg/shared';
 import { CalibrationPanel } from './calibration';
@@ -13,7 +14,7 @@ import { defaultTeamNames, formatMatchScore, teamNamesFor } from '../lib/team-na
 
 const statusLabel: Record<MatchStatus, string> = { draft: 'Em preparação', confirmed: 'Confirmada', finalized: 'Finalizada', cancelled: 'Cancelada' };
 type MatchForm = MatchInput & { revision?: number; plannedEditVersion?: number; drawHistory?: DrawHistory };
-const blank = (): MatchInput => ({ requestKey: crypto.randomUUID(), date: new Date().getFullYear() >= 2027 ? new Date().toLocaleDateString('sv-SE') : '2027-01-05',
+const blank = (): MatchInput => ({ requestKey: crypto.randomUUID(), date: localMatchDate(),
   status: 'draft', selected: [], planned: freshComposition(), result: null, cancellation: '' });
 function editable(match: Match): MatchForm {
   const { requestKey, revision, date, status, selected, planned, result, cancellation } = match;
@@ -31,7 +32,11 @@ function OpeningReview({ match, disabled, onReview }: {
   match: Match; disabled: boolean; onReview: (activeIds: number[] | null) => void;
 }) {
   const [ids, setIds] = useState('');
-  const samples = match.ratings.filter(row => row.openingActiveIds);
+  const samples = match.ratings.filter(row => row.openingActiveIds !== undefined);
+  if (samples.some(({ openingActiveIds: list }) => !Array.isArray(list) || new Set(list).size !== list.length ||
+    list.some(id => !Number.isSafeInteger(id) || id <= 0))) {
+    return <p role="alert" className="form-error">Amostra de estreia inválida na partida #{match.id}. Confira a cópia de segurança antes de continuar.</p>;
+  }
   const valid = /^\s*[1-9]\d*(\s*,\s*[1-9]\d*)*\s*$/.test(ids);
   return <fieldset className="event-card" disabled={disabled}>
     <legend>Conferir amostras de estreia</legend>

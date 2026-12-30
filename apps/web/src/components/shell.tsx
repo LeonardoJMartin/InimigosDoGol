@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom';
 import { Crest } from './crest';
+import { localMatchDate } from '../lib/local-date';
 
 export interface NavigationItem {
   label: string;
@@ -11,7 +12,7 @@ export interface NavigationItem {
 }
 
 export function currentSeason() {
-  return Math.max(2027, Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date())));
+  return Number(localMatchDate().slice(0, 4));
 }
 
 export function Shell({ items, admin = false, userName, children }: { items: NavigationItem[]; admin?: boolean; userName?: string; children: ReactNode }) {

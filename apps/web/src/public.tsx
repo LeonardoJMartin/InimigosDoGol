@@ -31,11 +31,13 @@ function PublicApp() {
     }
   }), [pathname, search]);
   const live = useLiveMatches();
+  // Gols alteram liveRevision. Só mudanças na escalação exigem reler a temporada.
+  const lineupKey = live.matches.map(match => match.id + ':' + match.revision).join(',');
   const navigation = [...items];
   if (live.matches.length) navigation.splice(2, 0, { label: 'Placar ao vivo', path: '/ao-vivo', icon: Activity, description: 'Gols e assistências da partida.' });
   if (visible) navigation.push(trophyItem);
   return <SpaceContent items={navigation} pages={{
-    '/': <PublicHome items={navigation} />, '/escalacao': <LineupsPage />, '/ranking': <RankingsPage />,
+    '/': <PublicHome items={navigation} lineupKey={lineupKey} />, '/escalacao': <LineupsPage lineupKey={lineupKey} />, '/ranking': <RankingsPage />,
     '/jogadores': <PublicPlayersPage showTrophies={visible} />, '/partidas': <PublicMatchesPage />, '/trofeus': <TrophiesPage />, '/ao-vivo': <LivePage live={live} />,
   }} />;
 }

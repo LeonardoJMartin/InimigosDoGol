@@ -30,7 +30,8 @@ verify_shared_services() {
     systemctl is-active --quiet myfinances-cd-web.service &&
     systemctl is-active --quiet myfinances-cd-tunnel.service &&
     http_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/) &&
-    [[ "$http_code" =~ ^[234][0-9]{2}$ ]]
+    [[ "$http_code" =~ ^[234][0-9]{2}$ ]] &&
+    printf '%s' "$http_code"
 }
 
 publish_release() (
@@ -44,7 +45,7 @@ publish_release() (
     data=/var/lib/inimigos-do-gol/production.sqlite
     previous=$(readlink -f "$base/current")
     if [[ "$previous" == "$release" ]]; then
-        if verify_active_release "$base" "$release" && verify_shared_services; then
+        if verify_active_release "$base" "$release" && verify_shared_services >/dev/null; then
             echo 'Versao ja ativa e verificacoes aprovadas; nenhuma nova migracao.'
             exit 0
         fi
@@ -54,8 +55,11 @@ publish_release() (
     [[ "${previous%/*}" == "$base/releases" && -f "$previous/api/dist/server.js" ]]
     systemctl is-active --quiet inimigos-do-gol.service
     systemctl is-active --quiet inimigos-do-gol-backup.timer
+    shared_http_before=$(verify_shared_services) || {
+        echo 'MyFinances indisponível antes da publicação. Ativação interrompida.' >&2
+        exit 1
+    }
     shared_before=$(systemctl show myfinances-cd-web.service myfinances-cd-tunnel.service -p Id -p MainPID -p ActiveState)
-    shared_http_before=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/)
     cd "$stage"
     verify_manifest "$stage" "$sha" || { echo 'Manifesto ou pacotes divergentes do CI.' >&2; exit 1; }
     bash -n activate-release.sh
@@ -99,8 +103,12 @@ publish_release() (
     fi
     bash "$stage/activate-release.sh" "$sha"
     verify_active_release "$base" "$release"
+    shared_http_after=$(verify_shared_services) || {
+        echo 'MyFinances indisponível após a ativação. Verifique os serviços compartilhados.' >&2
+        exit 1
+    }
     [[ "$shared_before" == "$(systemctl show myfinances-cd-web.service myfinances-cd-tunnel.service -p Id -p MainPID -p ActiveState)" ]]
-    [[ "$shared_http_before" == "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/)" ]]
+    [[ "$shared_http_before" == "$shared_http_after" ]]
     echo "Versao $sha ativa; MyFinances preservado."
 )
 

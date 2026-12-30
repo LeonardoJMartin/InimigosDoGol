@@ -1,4 +1,4 @@
-import type { Composition, Goal, KeeperAppearance, MatchStrength, Participation, Player, RatingModel, Result, Side, Strength, Team } from '@idg/shared';
+import type { Composition, Goal, KeeperAppearance, MatchStrength, Participation, Player, RatingModel, RatingSnapshot, Result, Side, Strength, Team } from '@idg/shared';
 
 export const model = {
   version: '1.2.1', initial: 50, provisionalGames: 5, recentGames: 5, calibrationGames: 10,
@@ -16,7 +16,9 @@ export const opposite = (side: Side): Side => side === 'A' ? 'B' : 'A';
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
-function teamStrength(team: Team, format: number, players: Map<number, Player>): Strength {
+export type RatingState = Pick<Player, 'rating' | 'appearances' | 'keeperRating' | 'keeperByMode'>;
+
+function teamStrength(team: Team, format: number, players: ReadonlyMap<number, RatingState>): Strength {
   const line = team.players.filter((id) => team.mode === 'rotation' || id !== team.keeper)
     .map((id) => players.get(id)?.rating ?? model.initial);
   const goalie = team.keeper === null ? undefined : players.get(team.keeper);
@@ -28,7 +30,7 @@ function teamStrength(team: Team, format: number, players: Map<number, Player>):
     total: average === null || keeper === null ? null : model.weights.line * average + model.weights.goalkeeper * keeper };
 }
 
-export function strength(composition: Composition, players: Map<number, Player>): MatchStrength {
+export function strength(composition: Composition, players: ReadonlyMap<number, RatingState>): MatchStrength {
   const A = teamStrength(composition.A, composition.format, players);
   const B = teamStrength(composition.B, composition.format, players);
   return { A, B, difference: A.total === null || B.total === null ? null : Math.abs(A.total - B.total) };
@@ -80,7 +82,7 @@ export function expectedResult(difference: number, scale: number) {
   return clamp(50 + difference * 50 / scale);
 }
 
-export function evaluate(result: Result, player: Participation, teams: MatchStrength, previous: Player, recent: number[],
+export function evaluate(result: Result, player: Participation, teams: MatchStrength, previous: RatingState, recent: number[],
   average = model.keeperCalibration.initialGoals, priorKeeperGames = 0) {
   const side = player.reference;
   const margin = result.score[side] - result.score[opposite(side)];
@@ -124,6 +126,36 @@ export function evaluate(result: Result, player: Participation, teams: MatchStre
     ...(keeperByMode && { keeperByMode }),
     ...(keeper && { keeperMinutes: keeper.minutes, keeperExpectedGoals: keeper.expected }),
     performance, appearances: previous.appearances + 1, version: model.version };
+}
+
+// Uma instância por reprodução cronológica. A verificação do backup usa o mesmo
+// cálculo da gestão sem abrir uma transação de escrita nem alterar a cópia.
+export class RatingTimeline {
+  private recent = new Map<number, number[]>();
+  private keeperGames = new Map<number, number>();
+  private formats = { 4: { goals: 0, games: 0 }, 5: { goals: 0, games: 0 } };
+
+  calculate(result: Result, before: ReadonlyMap<number, RatingState>) {
+    const teams = strength(result.composition, before);
+    const sample = this.formats[result.composition.format];
+    const average = expectedGoals(sample.goals, sample.games);
+    const snapshots = result.participants.map(participant => {
+      const id = participant.player;
+      return evaluate(result, participant, teams, before.get(id)!, this.recent.get(id) ?? [], average, this.keeperGames.get(id));
+    });
+    return { teams, snapshots };
+  }
+
+  record(result: Result, snapshots: Iterable<RatingSnapshot>) {
+    const sample = this.formats[result.composition.format];
+    sample.goals += result.score.A + result.score.B;
+    sample.games++;
+    for (const { player, keeperMinutes, performance } of snapshots) {
+      // Os registros antigos podem conter apenas uma fração de jogo no gol.
+      if (keeperMinutes) this.keeperGames.set(player, (this.keeperGames.get(player) ?? 0) + keeperMinutes / 60);
+      this.recent.set(player, [...(this.recent.get(player) ?? []), performance].slice(-model.recentGames));
+    }
+  }
 }
 
 export function effectiveKeepers(result: Result): KeeperAppearance[] {

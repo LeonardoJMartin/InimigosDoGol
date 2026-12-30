@@ -30,6 +30,72 @@ async function mockAdmin(page: Page, matches: unknown[] = []) {
 const draft = { id: 1, revision: 0, liveRevision: 0, season: 2027, date, status: 'draft',
   selected: players.map(p => p.id), planned: composition, result: null, ratings: [], cancellation: '' };
 
+for (const trigger of ['foco', 'menu', 'placar'] as const) {
+  test('REV-1 atualiza cancelamento na escalação por ' + trigger, async ({ page }) => {
+    let cancelled = false;
+    const live = { ...draft, composition, players, counts: [] };
+    await page.route('**/api/public/live', route => route.fulfill({ json: cancelled && trigger === 'placar' ? [] : [live] }));
+    await page.route('**/api/public/season*', route => route.fulfill({ json: {
+      seasons: [2027], season: 2027, players, model: { calibrationGames: 10 }, validMatches: 0,
+      matches: [{ id: 1, date, status: cancelled ? 'cancelled' : 'confirmed', lineup: null }],
+    } }));
+    await page.goto(localOrigin(ports.public) + '/escalacao');
+    const status = page.locator('.public-match-heading .public-badge');
+    const nav = page.getByRole('navigation');
+    await expect(nav.getByText('Placar ao vivo')).toBeVisible();
+    await expect(status).toHaveText('Escalação confirmada');
+    cancelled = true;
+    if (trigger === 'foco') await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    if (trigger === 'menu') await nav.getByRole('link', { name: 'Escalação' }).click();
+    if (trigger === 'placar') await expect(nav.getByText('Placar ao vivo')).toHaveCount(0, { timeout: 7000 });
+    await expect(status).toHaveText('Cancelada', { timeout: 2500 });
+  });
+}
+
+test('REV-1 retira a próxima partida cancelada ao voltar ao início', async ({ page }) => {
+  let cancelled = false;
+  await page.route('**/api/public/live', route => route.fulfill({ json: [] }));
+  await page.route('**/api/public/home', route => route.fulfill({ json: {
+    next: cancelled ? null : { date, status: 'confirmed' }, latest: null, requiredMatches: 10, validMatches: 0,
+  } }));
+  await page.goto(localOrigin(ports.public));
+  await expect(page.getByText('05/01/2027 · Escalação confirmada', { exact: true })).toBeVisible();
+  cancelled = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Nenhuma escalação divulgada.')).toBeVisible({ timeout: 2500 });
+});
+
+test('REV-3 isola uma amostra de estreia inválida sem perder o acesso à gestão', async ({ page }) => {
+  await mockAdmin(page, [draft, { ...draft, id: 2, status: 'finalized', result, openingReview: true,
+    ratings: [{ player: 1, openingActiveIds: {} }] }]);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(admin + '/partidas');
+  await page.locator('.history-item').filter({ hasText: '#2' }).click();
+  await expect(page.getByRole('alert')).toContainText(/amostra.*inválida/i, { timeout: 2000 });
+  await expect(page.getByRole('button', { name: 'Confirmar amostras salvas' })).toHaveCount(0);
+  await page.locator('.history-item').filter({ hasText: '#1' }).click();
+  await expect(page.getByRole('button', { name: 'Salvar preparação' })).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test.describe('REV-8 data inicial de Brasília', () => {
+  test.use({ timezoneId: 'UTC' });
+  test('mantém a temporada e a data do jogo na virada do ano', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2028-01-01T01:15:00Z'));
+    await mockAdmin(page);
+    await page.goto(admin + '/partidas');
+    await expect(page.locator('.season-label')).toHaveText('Temporada 2027');
+    const input = page.getByLabel('Data local');
+    await expect(input).toHaveValue('2027-12-31', { timeout: 1500 });
+    await input.fill('2027-12-25');
+    await page.clock.setFixedTime(new Date('2028-01-01T03:01:00Z'));
+    await expect(input).toHaveValue('2027-12-25');
+    await page.getByRole('button', { name: 'Nova partida' }).click();
+    await expect(input).toHaveValue('2028-01-01');
+  });
+});
+
 test('QA-R5 isola uma preparação sem composição do resultado na gestão', async ({ page }) => {
   await mockAdmin(page, [draft, { ...draft, id: 2, result: {} }]);
   await page.goto(admin + '/partidas');

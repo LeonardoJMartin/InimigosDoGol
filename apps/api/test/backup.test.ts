@@ -14,6 +14,28 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { seasonData } from '../src/public-routes.js';
 
 it.each([
+  ['REV-2', 'posições do cadastro', /posições.*#1/i, [
+    ...[['zagueiro'], ['ala', 'ala'], ['ala', 'fixo', 'pivô']].map(positions =>
+      `UPDATE players SET positions='${JSON.stringify(positions)}' WHERE id=1`),
+  ]],
+  ['REV-3', 'amostra de estreia', /amostra.*#1/i, [
+    ...[{}, [1, 1], [9], [0], ['1']].map(ids =>
+      `UPDATE rating_history SET snapshot=json_set(snapshot, '$.openingActiveIds',json('${JSON.stringify(ids)}')) WHERE player_id=1`),
+    "UPDATE matches SET opening_roster='[99]' WHERE id=1",
+    "UPDATE opening_cohorts SET active_ids='[1,1]' WHERE match_id=1 AND player_id=1",
+  ]],
+  ['REV-5a', 'situação desconhecida', /situação.*#2/i, [
+    "UPDATE matches SET status='confirmada' WHERE id=2",
+  ]],
+  ['REV-5b', 'revisão inválida', /revisão.*#2/i, [
+    'UPDATE matches SET live_revision=-1 WHERE id=2',
+    'UPDATE matches SET revision=1.5 WHERE id=2',
+  ]],
+  ['REV-5c', 'vínculos da seleção', /seleção.*#2/i, [
+    `UPDATE matches SET selected=json_set(selected,'$[0]',99), planned=json_set(planned,'$.A.players[0]',99),
+      last_published=json_set(last_published,'$.composition.A.players[0]',99,'$.ratings[0].id',99) WHERE id=2`,
+    'DELETE FROM match_players WHERE match_id=2 AND player_id=1',
+  ]],
   ['QA-R5', 'resultado em preparação', /resultado.*#3/i, [
     "UPDATE matches SET result='{}' WHERE id=3",
     "UPDATE matches SET result=json_remove((SELECT result FROM matches WHERE id=1), '$.composition') WHERE id=3",
@@ -76,7 +98,7 @@ it.each([
     "UPDATE rating_history SET snapshot=json_set(snapshot, '$.before', -1) WHERE player_id=1",
     "UPDATE rating_history SET snapshot=json_set(snapshot, '$.after', 42) WHERE player_id=1",
   ]],
-] as const)('%s rejeita inconsistências de %s na restauração', async (_, _label, error, mutations) => {
+] as const)('%s rejeita inconsistências de %s na restauração', async (scenario, _label, error, mutations) => {
   const database = openDatabase(':memory:');
   try {
     applyMigrations(database);
@@ -94,8 +116,9 @@ it.each([
         planned[side].players.map(player => ({ player, role: 'line' as const, reference: side, sides: [side] }))) } });
     service.saveMatch({ ...game, status: 'confirmed', result: null });
     service.saveMatch({ ...game, date: '2028-01-01', status: 'draft', planned: { ...planned, B: team([]) }, result: null });
-    service.changeLiveCount(2, { revision: 0, liveRevision: 0, actionId: crypto.randomUUID(),
+    if (!scenario.startsWith('REV-5')) service.changeLiveCount(2, { revision: 0, liveRevision: 0, actionId: crypto.randomUUID(),
       side: 'A', player: 1, field: 'goals', delta: 1 });
+    if (scenario === 'REV-3') database.sqlite.exec('UPDATE matches SET opening_review=1 WHERE id=1');
     const verify = () => verifyConnection(database.sqlite, { restore: true, expectedInventory: 'a1-j8-p3' });
     expect(verify()).toBe('a1-j8-p3');
     for (const statement of mutations) {
@@ -111,7 +134,7 @@ it.each([
     service.cancelMatch(1, 0, '', []);
     // A primeira publicação pode divergir da última. Uma preparação conserva o placar.
     service.saveMatch({ ...game, date: '2027-02-02', status: 'confirmed', result: null, resetResult: true,
-      resetCounts: service.match(2).liveCounts, expectedLiveRevision: 1 }, 2, 0);
+      resetCounts: service.match(2).liveCounts, expectedLiveRevision: service.match(2).liveRevision }, 2, 0);
     expect(verify()).toBe('a1-j8-p3');
     service.changeLiveCount(2, { revision: 1, liveRevision: 0, actionId: crypto.randomUUID(),
       side: 'A', player: 1, field: 'goals', delta: 1 });
@@ -121,6 +144,124 @@ it.each([
   } finally {
     database.sqlite.close();
   }
+});
+
+it('REV-6 migra a publicação da 0002 e reabre a escalação confirmada na operação', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'idg-0002-'));
+  const file = join(directory, 'old.sqlite');
+  const source = openDatabase(':memory:');
+  const old = openDatabase(file);
+  try {
+    applyMigrations(source);
+    const service = new Management(source.db);
+    const selected = Array.from({ length: 8 }, (_, i) => service.savePlayer({
+      name: 'Atleta ' + i, nickname: '', photo: '', active: true, hired: false, positions: [],
+    }).id);
+    const team = (players: number[]) => ({ players, mode: 'rotation' as const, keeper: null });
+    const planned = { format: 4 as const, A: team(selected.slice(0, 4)), B: team(selected.slice(4)) };
+    const game = service.saveMatch({ date: '2027-01-01', status: 'confirmed', cancellation: '', selected, planned, result: null });
+    const { sqlite } = old;
+    sqlite.exec('CREATE TABLE __drizzle_migrations(id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)');
+    for (const migration of readMigrationFiles({ migrationsFolder }).slice(0, 3)) {
+      for (const statement of migration.sql) sqlite.exec(statement);
+      sqlite.prepare('INSERT INTO __drizzle_migrations(hash,created_at) VALUES(?,?)').run(migration.hash, migration.folderMillis);
+    }
+    await provisionAdmin(old, { origin: 'https://gestao.example.test', secret: 'test-only-backup-history-secret-1234',
+      trustedOrigins: [] }, 'qa@example.test', 'test-only-password', 'QA');
+    sqlite.exec('INSERT INTO seasons VALUES(2027)');
+    for (const player of service.players()) {
+      sqlite.prepare("INSERT INTO players(name,nickname,photo,positions,active,hired) VALUES(?,'','','[]',1,0)").run(player.name);
+    }
+    sqlite.prepare(`INSERT INTO matches(date,season,status,selected,planned,cancellation,published)
+      VALUES(?,2027,'confirmed',?,?,'',?)`).run(game.date, JSON.stringify(selected), JSON.stringify(planned), JSON.stringify(game.published));
+    for (const id of selected) sqlite.prepare('INSERT INTO match_players VALUES(1,?)').run(id);
+    expect(verifyConnection(sqlite, { restore: true })).toBe('a1-j8-p1');
+    applyMigrations(old);
+    const migrated = new Management(old.db, undefined, () => game.date);
+    migrated.prepareHistory();
+    expect(migrated.liveMatches()).toHaveLength(1);
+    expect.soft(seasonData(migrated).matches).toHaveLength(1);
+    expect(migrated.match(1).lastPublished).toEqual(game.published);
+    const reopened = openDatabase(file, true);
+    try {
+      const current = new Management(reopened.db);
+      const later = current.saveMatch({ date: '2027-01-02', status: 'confirmed', cancellation: '', selected, planned, result: null }, 1, 0);
+      applyMigrations(reopened);
+      expect(current.match(1).lastPublished?.date).toBe('2027-01-02');
+      expect(later.published).toEqual(game.published);
+      expect(verifyConnection(reopened.sqlite, { restore: true })).toBe('a1-j8-p1');
+    } finally { reopened.sqlite.close(); }
+  } finally {
+    source.sqlite.close();
+    old.sqlite.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('REV-4 confere o rating com o resultado efetivo sem reescrever a cópia', () => {
+  const database = openDatabase(':memory:');
+  try {
+    applyMigrations(database);
+    const service = new Management(database.db, undefined, () => '2027-12-31');
+    const selected = Array.from({ length: 8 }, (_, i) => service.savePlayer({
+      name: 'Atleta ' + i, nickname: '', photo: '', active: true, hired: false, positions: [],
+    }).id);
+    const team = (players: number[]) => ({ players, mode: 'rotation' as const, keeper: null });
+    const planned = { format: 4 as const, A: team(selected.slice(0, 4)), B: team(selected.slice(4)) };
+    const game = { date: '2027-01-01', selected, status: 'finalized' as const, cancellation: '', planned,
+      result: { score: { A: 1, B: 0 }, counts: [{ side: 'A' as const, player: 1, goals: 1, assists: 0, ownGoals: 0 }],
+        goals: [], keepers: [], composition: planned,
+        participants: (['A', 'B'] as const).flatMap(side => planned[side].players.map(player =>
+          ({ player, role: 'line' as const, reference: side, sides: [side] }))) } };
+    const saved = service.saveMatch(game);
+    const verify = () => verifyConnection(database.sqlite);
+    expect(verify()).toBe('a0-j8-p1');
+    database.sqlite.exec(`UPDATE matches SET result=json_set(result,'$.score.A',0,'$.score.B',1,
+      '$.counts[0].side','B','$.counts[0].player',5)`);
+    const altered = service.match(saved.id);
+    expect(altered.result?.score).toEqual({ A: 0, B: 1 });
+    expect.soft(verify).toThrow(/avaliações.*#1/i);
+    expect(service.match(saved.id)).toEqual(altered);
+    const corrected = service.saveMatch({ ...game, result: altered.result }, saved.id, saved.revision);
+    expect(corrected.ratings[0]!.after).not.toBe(saved.ratings[0]!.after);
+    for (let i = 0; i < 11; i++) {
+      const fixed = { ...planned, A: { ...planned.A, mode: 'fixed' as const, keeper: 1 } };
+      service.saveMatch({ ...game, planned: fixed, result: { ...game.result, composition: fixed } });
+    }
+    expect(verify()).toBe('a0-j8-p12');
+    database.sqlite.exec("UPDATE matches SET result=json_set(result,'$.counts[0].player',2) WHERE id=12");
+    expect.soft(verify).toThrow(/avaliações.*#12/i);
+  } finally { database.sqlite.close(); }
+});
+
+it('REV-4 preserva a precisão do goleiro avaliado em minutos pelo modelo 1.2.1', () => {
+  const database = openDatabase(':memory:');
+  try {
+    applyMigrations(database);
+    const service = new Management(database.db, undefined, () => '2027-12-31');
+    const selected = Array.from({ length: 8 }, (_, i) => service.savePlayer({
+      name: 'Atleta ' + i, nickname: '', photo: '', active: true, hired: false, positions: [],
+    }).id);
+    const team = (players: number[]) => ({ players, mode: 'fixed' as const, keeper: players[0]! });
+    const planned = { format: 4 as const, A: team(selected.slice(0, 4)), B: team(selected.slice(4)) };
+    for (let i = 0; i < 6; i++) {
+      const score = { A: i, B: i * 3 % 7 };
+      const sides = ['A', 'B'] as const;
+      service.saveMatch({ date: '2027-01-01', selected, status: 'finalized', cancellation: '', planned,
+        result: { score, goals: [], keepers: [], composition: planned,
+          counts: sides.map(side => ({ side, player: planned[side].players[1]!, goals: score[side], assists: 0, ownGoals: 0 })),
+          participants: sides.flatMap(side => planned[side].players.map(player =>
+            ({ player, role: 'line' as const, reference: side, sides: [side] }))) } });
+    }
+    // Valores obtidos com o cálculo em minutos de 34846a3 e o equivalente em jogos.
+    const keeper = service.match(6).ratings.find(row => row.player === 5)!;
+    expect(keeper.performance).toBeCloseTo(21.033656453957832, 12);
+    const write = database.sqlite.prepare('UPDATE rating_history SET snapshot=? WHERE match_id=6 AND player_id=5');
+    write.run(JSON.stringify({ ...keeper, performance: 21.033656453957835 }));
+    expect(() => verifyConnection(database.sqlite)).not.toThrow();
+    expect(verifyConnection(database.sqlite)).toBe('a0-j8-p6');
+    expect(service.match(6).ratings.find(row => row.player === 5)!.performance).toBe(21.033656453957835);
+  } finally { database.sqlite.close(); }
 });
 
 it('preserva a divulgação 1.0.0 anterior ao limite de diferença de um reserva', () => {
@@ -184,11 +325,14 @@ it('confere índices, JSON e avaliações de cada participante antes da restaura
       sql('UPDATE matches SET result = (SELECT result FROM original)');
     }
     // Um período parcial legado com gol contra e atribuição válida continua restaurável.
-    sql(`UPDATE matches SET result = json_set(json_remove(result, '$.counts'),
+    sql(`UPDATE matches SET model=NULL, result = json_set(json_remove(result, '$.counts'),
       '$.keepers', json('[{"player":5,"side":"B","full":false,"minutes":30}]'),
       '$.goals', json('[{"side":"A","author":6,"assist":null,"own":true,"concededBy":5}]'))`);
+    // A cópia válida deve conter também as avaliações do novo gol contra e do período parcial.
+    service.prepareHistory();
     expect(verify()).toBe('a1-j8-p1');
-    sql('UPDATE matches SET result = (SELECT result FROM original)');
+    sql('UPDATE matches SET model=NULL, result = (SELECT result FROM original)');
+    service.prepareHistory();
     sql("UPDATE matches SET result = '{'");
     expect.soft(verify, 'resultado com JSON inválido').toThrow(/JSON/);
     sql('UPDATE matches SET result = (SELECT result FROM original)');

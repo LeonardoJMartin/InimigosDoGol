@@ -4,7 +4,7 @@ import { and, asc, desc, count, eq, getTableColumns, gte, inArray, isNotNull, lt
 import type { CalibrationStatus, Composition, DrawRequest, HomeSummary, Match, MatchInput, LiveMatch, LiveChange, PlayerCount, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
 import { matches, matchPlayers, players, playerCreations, ratingHistory, seasons, settings, openingCohorts, liveActions, newcomerEstimates } from '../db/schema.js';
-import { evaluate, expectedGoals, model, strength } from './rating.js';
+import { model, RatingTimeline, strength } from './rating.js';
 import { DomainError, MatchConflict, PlayerConflict, countedScore, effectiveSizeWarning, hiredIds, historicalLineups, validateCounts, validateComposition, validateFixedKeepers, validateHiredKeepers, validateMatch } from './validation.js';
 import { suggestDraw } from './draw.js';
 import { calibrationReport } from './calibration.js';
@@ -289,10 +289,8 @@ export class Management {
     const currentActiveIds = playerRows.filter(row => row.active).map(row => row.id);
     const original = new Map(playerRows.map((row) => [row.id, row]));
     const state = initialPlayers(playerRows);
-    const recent = new Map<number, number[]>();
+    const timeline = new RatingTimeline();
     const recentResults: NonNullable<Match['result']>[] = [];
-    const keeperGames = new Map<number, number>();
-    const formats = { 4: { goals: 0, games: 0 }, 5: { goals: 0, games: 0 } };
     const roles = new Map<number, Record<Role, number>>();
     const savedOpenings = new Map(this.db.select().from(openingCohorts).all()
       .map((row) => [row.matchId + ':' + row.playerId, row]));
@@ -344,16 +342,8 @@ export class Management {
         preMatch.set(player.id, { ...player, rating: opening[participant.role] });
         if (count >= model.calibrationGames) openings.set(player.id, cohort);
       }
-      const teams = strength(result.composition, preMatch);
-      const sample = formats[result.composition.format];
-      const average = expectedGoals(sample.goals, sample.games);
-      const snapshots: RatingSnapshot[] = result.participants.map((participant) => {
-        const player = preMatch.get(participant.player)!;
-        const snapshot = evaluate(result, participant, teams, player, recent.get(player.id) ?? [], average, keeperGames.get(player.id));
-        return { ...snapshot, ...(openings.has(player.id) ? { openingActiveIds: openings.get(player.id) } : {}) };
-      });
-      sample.goals += result.score.A + result.score.B;
-      sample.games++;
+      const { teams, snapshots } = timeline.calculate(result, preMatch);
+      timeline.record(result, snapshots);
       recentResults.push(result);
       if (recentResults.length > model.recentGames) recentResults.shift();
       for (const participant of result.participants) {
@@ -363,16 +353,14 @@ export class Management {
       }
       for (const snapshot of snapshots) {
         const player = state.get(snapshot.player)!;
-        if (snapshot.keeperMinutes) {
-          // Apenas medições antigas podem representar uma fração de jogo.
-          keeperGames.set(player.id, (keeperGames.get(player.id) ?? 0) + snapshot.keeperMinutes / 60);
-        }
-        const history = [...(recent.get(player.id) ?? []), snapshot.performance].slice(-model.recentGames);
-        recent.set(player.id, history);
         state.set(player.id, { ...player, rating: snapshot.after, appearances: snapshot.appearances,
           provisional: snapshot.appearances < model.provisionalGames, keeperRating: snapshot.keeperAfter,
           keeperByMode: snapshot.keeperByMode });
-        if (persist) this.db.insert(ratingHistory).values({ matchId: match.id, playerId: player.id, snapshot }).run();
+        if (persist) {
+          const openingActiveIds = openings.get(player.id);
+          this.db.insert(ratingHistory).values({ matchId: match.id, playerId: player.id,
+            snapshot: openingActiveIds ? { ...snapshot, openingActiveIds } : snapshot }).run();
+        }
       }
       const prior = pendingSamples.get(match.id);
       if (persist) this.db.update(matches).set({ effectiveStrength: teams, model, recalculatedAt: new Date().toISOString(),
