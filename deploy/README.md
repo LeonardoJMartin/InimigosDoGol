@@ -65,7 +65,9 @@ runuser -u inimigos-do-gol --preserve-environment -- /opt/inimigos-do-gol/node/b
 unset ADMIN_NAME ADMIN_EMAIL ADMIN_PASSWORD BETTER_AUTH_SECRET
 ```
 
-Execute a ativação pelo script com o SHA da entrega. Ele usa lock exclusivo, para somente a API IDG, cria backup consistente prévio, aplica as migrações, alterna o link da versão e verifica a saúde local. Em caso de falha, preserva os arquivos do estado malsucedido e restaura o banco e a versão anteriores quando existentes.
+Execute a ativação pelo script com o SHA da entrega. Ele usa lock exclusivo e executa `verify-restore` antes de parar a API IDG. Depois cria o backup consistente prévio, aplica as migrações, alterna o link da versão e verifica a saúde local. Em caso de falha, preserva os arquivos do estado malsucedido e restaura o banco e a versão anteriores quando existentes.
+
+Em produção (`NODE_ENV=production` ou origem de gestão fora do desenvolvimento local), a API e o comando de migração exigem um arquivo existente, íntegro e com administrador provisionado. Se o arquivo faltar numa instalação existente, confira o volume e `DATABASE_PATH` antes de restaurar a cópia verificada. Reserve a criação pelo provisionamento para a primeira instalação.
 
 ```sh
 sudo bash deploy/activate-release.sh <SHA>
@@ -82,6 +84,8 @@ A migração `0010_historical_lineups` zera a revisão dos placares encerrados e
 Na cópia migrada, liste as partidas que exigem conferência com `SELECT id, date, status FROM matches WHERE history_review = 1 ORDER BY date, id;`. Compare a data, o resultado e as escalações com uma cópia anterior à alteração antes de recuperar esses registros. A gestão sinaliza **Conferir histórico** e aplica o cadastro atual. Amostras sem origem comprovada ficam com `opening_cohorts.source_date` nula e não entram no cálculo. Uma nova finalização registra a referência válida e encerra o aviso, assim como a remarcação com limpeza. Após atualizar a API e a gestão, recarregue as abas abertas para enviar a revisão do placar.
 
 A migração `0011_player_creations_and_opening_review` exige que a gestão envie a chave do cadastro ao criar um jogador. Recarregue as abas após a atualização. Na cópia migrada, consulte `SELECT id, date FROM matches WHERE opening_review = 1 ORDER BY date, id;`. O aviso abrange partidas finalizadas com amostras e três ou mais revisões, inclusive correções legítimas. Confira os registros com um backup da data do jogo em **Partidas → Conferir amostras de estreia**. Sem evidência suficiente, mantenha o aviso e os dados originais.
+
+A migração `0012_match_roster_and_estimates` acrescenta a lista de ativos da partida e o histórico anual de estimativas anteriores à estreia. Para partidas antigas, aproveita a lista quando as amostras da data coincidem e conserva as referências individuais. Se uma correção exigir uma média de estreia sem referência histórica, a gestão sinalizará a partida para conferência. Verifique o aviso com uma cópia da data correspondente.
 
 Se o SHA já estiver ativo, a repetição verifica a API, o timer de backup, as rotas pública e administrativa e os serviços do MyFinances. Uma verificação malsucedida encerra o comando com erro.
 
@@ -120,7 +124,7 @@ Os códigos esperados nas três últimas consultas são 404, 401 e 404. Confirme
 
 ## 5. Backup diário e restauração
 
-O timer executa o backup via SQLite Online Backup API, inclusive enquanto a API estiver em operação. O arquivo inclui as fotos armazenadas no SQLite. Além de `integrity_check` e `foreign_key_check`, a verificação confere as migrações, as tabelas, as colunas e a configuração inicial. O comando `verify` admite uma instalação ainda sem administrador. Para restaurar dados operacionais, use `verify-restore` antes das migrações. Ele exige uma conta administrativa com credenciais e compara as contagens quando informado o inventário.
+O timer executa o backup via SQLite Online Backup API, inclusive enquanto a API estiver em operação. O arquivo inclui as fotos armazenadas no SQLite. Além de `integrity_check` e `foreign_key_check`, a verificação confere as migrações, tabelas, colunas, índices, referências e configuração inicial. Também verifica os campos JSON e a correspondência entre participantes e avaliações das partidas finalizadas. O comando `verify` admite uma instalação ainda sem administrador. Para restaurar dados operacionais, use `verify-restore` antes das migrações. Ele exige uma conta administrativa com credenciais e compara as contagens quando informado o inventário.
 
 Guarde o inventário apresentado no log do backup ou no nome do download manual. Por exemplo, `a3-j17-p0` indica três administradores, 17 jogadores e zero partidas. Na restauração, informe as contagens esperadas da cópia escolhida. Para uma cópia antiga sem inventário, omita o argumento e confira manualmente as contagens apresentadas antes de prosseguir.
 

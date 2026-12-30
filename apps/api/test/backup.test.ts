@@ -11,6 +11,48 @@ import { buildApp } from '../src/app.js';
 import { manualBackupStatus } from '../src/backup-routes.js';
 import { settings } from '../src/db/schema.js';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
+import { seasonData } from '../src/public-routes.js';
+
+it('confere índices, JSON e avaliações de cada participante antes da restauração', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'idg-verify-history-'));
+  const file = join(directory, 'copy.sqlite');
+  const database = openDatabase(file);
+  try {
+    applyMigrations(database);
+    await provisionAdmin(database, { origin: 'https://gestao.example.test', secret: 'test-only-backup-history-secret-1234',
+      trustedOrigins: [] }, 'qa@example.test', 'test-only-password', 'QA');
+    const service = new Management(database.db, undefined, () => '2027-12-31');
+    const selected = Array.from({ length: 8 }, (_, i) => service.savePlayer({
+      name: 'Atleta ' + i, active: true, hired: false, positions: [], nickname: '', photo: '',
+    }).id);
+    const team = (players: number[]) => ({ players, mode: 'rotation' as const, keeper: null });
+    const planned = { format: 4 as const, A: team(selected.slice(0, 4)), B: team(selected.slice(4)) };
+    service.saveMatch({ date: '2027-01-01', selected, status: 'finalized', cancellation: '', planned,
+      result: { score: { A: 0, B: 0 }, counts: [], goals: [], keepers: [], composition: planned,
+        participants: (['A', 'B'] as const).flatMap(side => planned[side].players.map(player =>
+          ({ player, role: 'line' as const, reference: side, sides: [side] }))) } });
+    const verify = () => verifyDatabase(file, { restore: true, expectedInventory: 'a1-j8-p1' });
+    expect(verify()).toBe('a1-j8-p1');
+    service.prepareHistory();
+    expect(seasonData(service).players.every(p => p.history.length === 1)).toBe(true);
+    const sql = (statement: string) => database.sqlite.exec(statement);
+    sql('DROP INDEX matches_request_key_unique');
+    expect(verify).toThrow(/Estrutura/);
+    sql('CREATE UNIQUE INDEX matches_request_key_unique ON matches(request_key)');
+    sql('CREATE TEMP TABLE original AS SELECT result FROM matches');
+    sql("UPDATE matches SET result = '{'");
+    expect(verify).toThrow(/JSON/);
+    sql('UPDATE matches SET result = (SELECT result FROM original)');
+    sql("UPDATE rating_history SET snapshot = json_set(snapshot, '$.player', 2) WHERE player_id = 1");
+    expect(verify).toThrow(/avaliações/);
+    sql('DELETE FROM rating_history');
+    expect(verify).toThrow(/avaliações/);
+    expect(() => openDatabase(file, true)).toThrow(/avaliações/);
+  } finally {
+    database.sqlite.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 it('rejeita arquivo vazio, SQLite alheio, versão desconhecida e estrutura incompleta antes de migrar', () => {
   const directory = mkdtempSync(join(tmpdir(), 'idg-verify-'));

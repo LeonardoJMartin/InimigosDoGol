@@ -39,7 +39,8 @@ export function seasonData(management: Management, requested?: string, admin = f
   const season = requested === 'all' ? 'all' : requested ? Number(requested) : currentYear;
   const inPeriod = (match: Match) => season === 'all' || match.season === season;
   const finalized = matches.filter((match) => match.status === 'finalized' && match.result);
-  const data = statistics(management.players('public'), finalized, season, currentYear);
+  const data = statistics(management.players('public'), finalized, season, currentYear,
+    season !== 'all' && season < currentYear ? management.estimatesThrough(season) : undefined);
   const trophiesPublic = management.trophiesPublic();
   const calibration = management.drawStatus();
   return { seasons, currentSeason: currentYear, season, model, validMatches: calibration.validMatches, drawAvailable: calibration.drawAvailable, players: data.players,

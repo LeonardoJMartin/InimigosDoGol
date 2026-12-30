@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, asc, desc, count, eq, getTableColumns, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import type { CalibrationStatus, Composition, DrawRequest, HomeSummary, Match, MatchInput, LiveMatch, LiveChange, PlayerCount, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
-import { matches, matchPlayers, players, playerCreations, ratingHistory, seasons, settings, openingCohorts, liveActions } from '../db/schema.js';
+import { matches, matchPlayers, players, playerCreations, ratingHistory, seasons, settings, openingCohorts, liveActions, newcomerEstimates } from '../db/schema.js';
 import { evaluate, expectedGoals, model, strength } from './rating.js';
 import { DomainError, MatchConflict, PlayerConflict, countedScore, hiredIds, historicalLineups, validateCounts, validateComposition, validateHiredKeepers, validateMatch } from './validation.js';
 import { suggestDraw } from './draw.js';
@@ -57,6 +57,20 @@ export class Management {
     private today = () => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date())) {}
 
   currentSeason() { return Math.max(2027, Number(this.today().slice(0, 4))); }
+
+  // Grava durante a operação que alterou o rating, sem depender de uma tarefa em 31/12.
+  private recordEstimates() {
+    this.db.run(sql`INSERT INTO newcomer_estimates (year, player_id, rating)
+      SELECT ${this.currentSeason()}, id, rating FROM players WHERE appearances = 0
+      ON CONFLICT(year, player_id) DO UPDATE SET rating = excluded.rating
+      WHERE newcomer_estimates.rating <> excluded.rating`);
+  }
+
+  estimatesThrough(year: number) {
+    const rows = this.db.select().from(newcomerEstimates).where(lte(newcomerEstimates.year, year))
+      .orderBy(asc(newcomerEstimates.year)).all();
+    return new Map(rows.map(row => [row.playerId, row.rating]));
+  }
 
   prepareHistory() {
     return this.db.transaction(() => {
@@ -164,6 +178,7 @@ export class Management {
         this.db.update(players).set({ rating }).where(eq(players.id, player.id)).run();
       }
     }
+    this.recordEstimates();
     return estimates;
   }
 
@@ -182,6 +197,7 @@ export class Management {
       const { opening } = this.replay();
       const rating = opening[input.hired || input.positions.includes('goleiro') ? 'keeper' : 'line'];
       const player = this.db.insert(players).values({ ...input, rating }).returning().get();
+      this.db.insert(newcomerEstimates).values({ year: this.currentSeason(), playerId: player.id, rating }).run();
       if (requestKey && creationHash) this.db.insert(playerCreations).values({ requestKey, playerId: player.id, creationHash }).run();
       return playerView(player);
     }, { behavior: 'immediate' });
@@ -195,8 +211,10 @@ export class Management {
   private ordered() { return this.db.select().from(matches).orderBy(asc(matches.date), asc(matches.id)).all(); }
 
   private detail(row: MatchRow, ratings?: RatingSnapshot[]): Match {
-    const record: Omit<MatchRow, 'creationHash'> & { creationHash?: string | null } = { ...row };
+    type Internal = 'creationHash' | 'openingRoster';
+    const record: Omit<MatchRow, Internal> & Partial<Pick<MatchRow, Internal>> = { ...row };
     delete record.creationHash;
+    delete record.openingRoster;
     return { ...record, requestKey: row.requestKey ?? undefined, ratings: ratings ??
       this.db.select().from(ratingHistory).where(eq(ratingHistory.matchId, row.id)).all().map((r) => r.snapshot) };
   }
@@ -267,6 +285,7 @@ export class Management {
 
   private replay(before?: { date: string; id: number }, persist = false) {
     const playerRows = this.db.select(rosterColumns('none')).from(players).all();
+    const currentActiveIds = playerRows.filter(row => row.active).map(row => row.id);
     const original = new Map(playerRows.map((row) => [row.id, row]));
     const state = initialPlayers(playerRows);
     const recent = new Map<number, number[]>();
@@ -279,7 +298,7 @@ export class Management {
     // A prévia e a finalização só reutilizam a amostra vinculada ao jogo salvo.
     function savedOpening(match: MatchRow, playerId: number) {
       const row = savedOpenings.get(match.id + ':' + playerId);
-      return row?.sourceDate === match.date ? row.activeIds : undefined;
+      return row?.sourceDate === match.date ? row.activeIds : match.openingRoster;
     }
     let count = 0;
     if (persist) {
@@ -295,14 +314,17 @@ export class Management {
       if (match.id === before?.id || match.status !== 'finalized' || !match.result) continue;
       const result = match.result;
       const preMatch = new Map(state);
-      const activeIds = [...state.values()].filter((player) => player.active).map((player) => player.id);
       const openings = new Map<number, number[]>();
+      let needsReview = false;
       for (const participant of result.participants) {
         const player = state.get(participant.player)!;
         if (player.appearances !== 0) continue;
         const saved = savedOpening(match, player.id);
-        const cohort = saved ?? activeIds;
-        if (persist && !saved) {
+        // Só jogos legados podem não ter referência. Abaixo de dez jogos a nota é fixa.
+        const cohort = saved ?? currentActiveIds;
+        if (!saved && count >= model.calibrationGames) needsReview = true;
+        const existing = savedOpenings.get(match.id + ':' + player.id);
+        if (persist && existing?.sourceDate !== match.date && (saved || count >= model.calibrationGames)) {
           const sample = { activeIds: cohort, sourceDate: match.date };
           this.db.insert(openingCohorts).values({ matchId: match.id, playerId: player.id, ...sample })
             .onConflictDoUpdate({ target: [openingCohorts.matchId, openingCohorts.playerId], set: sample }).run();
@@ -341,7 +363,8 @@ export class Management {
           keeperByMode: snapshot.keeperByMode });
         if (persist) this.db.insert(ratingHistory).values({ matchId: match.id, playerId: player.id, snapshot }).run();
       }
-      if (persist) this.db.update(matches).set({ effectiveStrength: teams, model, recalculatedAt: new Date().toISOString() }).where(eq(matches.id, match.id)).run();
+      if (persist) this.db.update(matches).set({ effectiveStrength: teams, model, recalculatedAt: new Date().toISOString(),
+        ...(needsReview && { openingReview: true, openingRoster: currentActiveIds }) }).where(eq(matches.id, match.id)).run();
       count++;
     }
     const opening = openingRatings(state, roles, count);
@@ -354,6 +377,7 @@ export class Management {
       this.db.update(players).set({ rating, appearances: player.appearances, keeperRating: player.keeperRating })
         .where(eq(players.id, player.id)).run();
     }
+    if (persist) this.recordEstimates();
     return { state, count, opening, recentResults, roles, savedOpening, historical };
   }
 
@@ -400,6 +424,7 @@ export class Management {
         const updated = this.db.update(openingCohorts).set({ activeIds, sourceDate: match.date })
           .where(eq(openingCohorts.matchId, id)).run();
         if (!updated.changes) throw new DomainError('Nenhuma amostra de estreia encontrada.');
+        this.db.update(matches).set({ openingRoster: activeIds }).where(eq(matches.id, id)).run();
         this.replay(undefined, true);
       }
       this.db.update(matches).set({ openingReview: false, revision: revision + 1 }).where(eq(matches.id, id)).run();
@@ -497,7 +522,9 @@ export class Management {
           (!matchInput.result || matchInput.result.counts !== undefined)) {
         throw new MatchConflict('Edite os eventos deste resultado para preservar o histórico detalhado.');
       }
-      const normalized = validateMatch(matchInput, new Map(this.players('none').map((player) => [player.id, player])), previous);
+      const roster = this.players('none');
+      const normalized = validateMatch(matchInput, new Map(roster.map((player) => [player.id, player])), previous);
+      const firstFinalization = normalized.status === 'finalized' && previous?.status !== 'finalized' && !previous?.historicalLineups;
       const season = Number(normalized.date.slice(0, 4));
       this.db.insert(seasons).values({ year: season }).onConflictDoNothing().run();
       // A revisão da partida muda ao encerrar o placar, invalidando as ações da sessão anterior.
@@ -513,6 +540,7 @@ export class Management {
         historicalLineups: keepLive ? previous?.historicalLineups ?? null : null,
         historyReview: keepLive && !!previous?.historyReview,
         openingReview: !rescheduled && !!previous?.openingReview,
+        openingRoster: rescheduled ? null : firstFinalization ? roster.filter(p => p.active).map(p => p.id).sort((a, b) => a - b) : undefined,
         requestKey: previous ? previous.requestKey : normalized.requestKey, season };
       const saved = id === undefined ? this.db.insert(matches).values({ ...values, creationHash }).returning().get() :
         this.db.update(matches).set(values).where(eq(matches.id, id)).returning().get()!;

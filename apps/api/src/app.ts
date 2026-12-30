@@ -1,5 +1,7 @@
 import Fastify from 'fastify';
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { hasAdministrator } from './db/backup.js';
 import { registerAuth, type AuthConfig } from './auth.js';
 import { registerActivationGuard } from './activation.js';
 import { Management } from './domain/service.js';
@@ -23,6 +25,9 @@ export function buildApp(database: ReturnType<typeof openDatabase>, logger = fal
     },
   }, async (request, reply) => {
     try {
+      if (database.operational && (!existsSync(database.sqlite.name) || !hasAdministrator(database.sqlite))) {
+        throw new Error('Arquivo ou conta de gestão indisponível.');
+      }
       if (!database.db.select({ id: settings.id }).from(settings).limit(1).get()) {
         throw new Error('Configuração inicial ausente.');
       }

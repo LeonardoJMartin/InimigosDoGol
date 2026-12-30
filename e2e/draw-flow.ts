@@ -134,5 +134,30 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   await expect(page.getByLabel('efetivo - ' + locked.name + ' · #' + locked.id).locator('option[value="AB"]')).toHaveCount(0);
   await expect(page.getByLabel('Função predominante')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Adicionar atuação no gol' })).toHaveCount(0);
+  const date = page.getByLabel('Data local');
+  const totals = page.locator('.strength-panel strong');
+  const unavailable = page.getByRole('button', { name: 'Sorteio inteligente indisponível' });
+  await expect(totals).toHaveCount(6);
+  await expect(totals.filter({ hasText: 'Indisponível' })).toHaveCount(0);
+  let resume!: () => void;
+  const paused = new Promise<void>(resolve => { resume = resolve; });
+  await page.route('**/api/admin/preview', async route => {
+    const response = await route.fetch();
+    await paused;
+    await route.fulfill({ response });
+  }, { times: 2 });
+  const pendingPreview = page.waitForRequest('**/api/admin/preview');
+  await date.fill(year + '-02-03');
+  await pendingPreview;
+  await date.fill('');
+  resume();
+  await expect(totals.filter({ hasText: 'Indisponível' })).toHaveCount(6);
+  await expect(unavailable).toBeDisabled();
+  await date.fill('2026-12-31');
+  await expect(totals.filter({ hasText: 'Indisponível' })).toHaveCount(6);
+  await expect(unavailable).toBeDisabled();
+  await date.fill(year + '-02-01');
+  await expect(page.getByRole('button', { name: 'Gerar escalação' })).toBeEnabled();
+  await expect(totals.filter({ hasText: 'Indisponível' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }

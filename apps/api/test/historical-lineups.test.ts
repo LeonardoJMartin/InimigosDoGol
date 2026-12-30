@@ -20,7 +20,7 @@ function game(day: number, planned: Composition) {
     selected: [...planned.A.players, ...planned.B.players], cancellation: '', result };
 }
 
-describe('Atualização de partidas da 0009 para a 0010', () => {
+describe('Atualização de partidas da 0009 até a 0012', () => {
   let database: ReturnType<typeof openDatabase>;
 
   function insert(input: MatchInput, revision: number) {
@@ -50,11 +50,36 @@ describe('Atualização de partidas da 0009 para a 0010', () => {
     database.sqlite.prepare("INSERT INTO opening_cohorts VALUES (?,9,'[1,2,3,4,5,6,7,8,9,10]')").run(id);
     database.sqlite.exec(migration('0010_historical_lineups'));
     database.sqlite.exec(migration('0011_player_creations_and_opening_review'));
+    database.sqlite.exec(migration('0012_match_roster_and_estimates'));
     const management = new Management(database.db, undefined, () => '2027-12-31');
     management.prepareHistory();
     expect(database.sqlite.pragma('foreign_key_check')).toEqual([]);
     return management;
   }
+
+  it('reutiliza uma lista histórica unânime ao incluir um estreante depois da migração', () => {
+    const id = insert(game(11, debut), 0);
+    const management = upgrade(id);
+    const saved = management.saveMatch(game(11, moved), id, 0);
+    expect(saved.openingReview).toBe(false);
+    expect(saved.ratings.find(r => r.player === 10)?.openingActiveIds).toContain(8);
+  });
+
+  it('pede conferência se uma estreia passa a ocorrer em partida antiga sem referência', () => {
+    const original = insert(game(11, debut), 0);
+    const later = insert(game(12, debut), 0);
+    const management = upgrade(original);
+    expect(management.match(later).openingReview).toBe(false);
+    management.cancelMatch(original, 0, '', []);
+    const shifted = management.match(later);
+    expect(shifted.openingReview).toBe(true);
+    expect(shifted.ratings.find(r => r.player === 9)?.openingActiveIds).not.toContain(8);
+    const active = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    const reviewed = management.reviewOpenings(later, shifted.revision, active);
+    const saved = management.saveMatch(game(12, moved), later, reviewed.revision);
+    expect(saved.openingReview).toBe(false);
+    expect(saved.ratings.find(r => r.player === 10)?.openingActiveIds).toEqual(active);
+  });
 
   it('preserva amostras divergentes já refinalizadas na 0009 até confirmar a lista histórica', () => {
     const input = game(15, moved);

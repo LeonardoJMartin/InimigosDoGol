@@ -27,6 +27,19 @@ service=api
 timer=timer
 backup_dir=$work
 database="$work/production.sqlite"
+(
+  run_api() { [[ "$2" == verify-restore && "$3" == "$database" && "$valid" == yes ]]; }
+  valid=yes
+  if verify_operational_database 2>/dev/null; then exit 3; fi
+  : > "$database"
+  if verify_operational_database 2>/dev/null; then exit 3; fi
+  printf 'fixture' > "$database"
+  valid=no
+  if verify_operational_database; then exit 3; fi
+  valid=yes
+  verify_operational_database
+  unlink "$database"
+)
 snapshot="$work/before.sqlite"
 account=test
 restored=no

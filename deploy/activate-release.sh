@@ -3,6 +3,10 @@ set -Eeuo pipefail
 umask 0077
 
 run_api() { runuser -u "$account" --preserve-environment -- "$node" "$@"; }
+verify_operational_database() {
+  [[ -f "$database" && -s "$database" ]] || { echo 'Banco ausente ou vazio. Confira o volume e o provisionamento.' >&2; return 1; }
+  run_api "$release/api/dist/db/backup-cli.js" verify-restore "$database"
+}
 swap_link() {
   ln -s "$1" "$base/.current-$PPID-$$" || return 1
   mv -Tf "$base/.current-$PPID-$$" "$base/current"
@@ -92,6 +96,9 @@ set -a
 source /etc/inimigos-do-gol/api.env
 set +a
 [[ "$DATABASE_PATH" == "$database" && "$HOST" == 127.0.0.1 && "$PORT" == 3137 ]]
+export NODE_ENV=production
+# Até a primeira ativação exige provisionamento. Valide antes de parar a versão atual.
+verify_operational_database
 systemctl stop "$timer"
 # Aguarde uma eventual execução do backup sem finalizar o processo à força.
 for attempt in {1..120}; do
@@ -112,13 +119,10 @@ if [[ -n "$(ss -H -ltn 'sport = :3137')" ]]; then
   if [[ -n "$previous" ]]; then systemctl start "$timer"; fi
   exit 1
 fi
-snapshot=
-if [[ -f "$database" ]]; then
-  snapshot="$backup_dir/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$1.sqlite"
-  if ! run_api "$release/api/dist/db/backup-cli.js" backup "$snapshot"; then
-    if [[ -n "$previous" ]]; then systemctl start "$service" "$timer"; fi
-    exit 1
-  fi
+snapshot="$backup_dir/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$1.sqlite"
+if ! run_api "$release/api/dist/db/backup-cli.js" backup "$snapshot"; then
+  if [[ -n "$previous" ]]; then systemctl start "$service" "$timer"; fi
+  exit 1
 fi
 
 activate_candidate

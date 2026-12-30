@@ -70,6 +70,44 @@ test('abre as seções públicas no topo pelo menu e pelos atalhos da página in
   }
 });
 
+test('reconcilia a divulgação quando a resposta se perde e após alteração em outra aba', async ({ page, context }) => {
+  let trophiesPublic = false;
+  let unavailable = false;
+  await context.route('**/api/auth/get-session', route => route.fulfill({ json: { user: { name: 'QA' } } }));
+  await context.route('**/api/admin/live', route => route.fulfill({ json: [] }));
+  await context.route('**/api/admin/backup/status', route => route.fulfill({ json: { overdue: false } }));
+  await context.route('**/api/admin/visibility', route => {
+    if (route.request().method() === 'PUT') {
+      trophiesPublic = route.request().postDataJSON().trophiesPublic;
+      return route.fulfill({ status: 502, json: { message: 'Resposta perdida.' } });
+    }
+    return unavailable ? route.abort() : route.fulfill({ json: { trophiesPublic } });
+  });
+  const other = await context.newPage();
+  const label = 'Divulgar troféus no site público';
+  const active = 'Divulgação pública habilitada.';
+  const inactive = 'Divulgação pública desabilitada.';
+  await page.goto(adminUrl + '/configuracoes');
+  await expect(page.getByText(inactive)).toBeVisible();
+  await other.goto(adminUrl + '/configuracoes');
+  await other.getByLabel(label).click();
+  await expect(other.getByText(active)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText(active)).toBeVisible();
+  await expect(page.getByLabel(label)).toBeChecked();
+  unavailable = true;
+  await page.getByLabel(label).click();
+  await expect(page.getByText('Não foi possível confirmar a visibilidade dos troféus.')).toBeVisible();
+  await expect(page.getByLabel(label)).toBeDisabled();
+  await expect(page.getByLabel(label)).toHaveJSProperty('indeterminate', true);
+  await expect(page.getByText(active)).toHaveCount(0);
+  await expect(page.getByText(inactive)).toHaveCount(0);
+  unavailable = false;
+  await page.getByRole('button', { name: 'Consultar novamente' }).click();
+  await expect(page.getByText(inactive)).toBeVisible();
+  await expect(page.getByLabel(label)).not.toBeChecked();
+});
+
 test('navegação de gestão e API na mesma origem', async ({ page }, info) => {
   await page.goto(adminUrl);
   const greeting = page.getByRole('banner').getByText('Olá, Mariana Silva!', { exact: true });

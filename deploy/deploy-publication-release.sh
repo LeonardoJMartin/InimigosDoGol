@@ -90,8 +90,8 @@ publish_release() (
     qa=$(mktemp -d /var/lib/inimigos-do-gol/preflight-publicacao.XXXXXXXX)
     chown "$account:$account" "$qa"
     runuser -u "$account" -- env DATABASE_PATH="$data" "$node" "$candidate/api/dist/db/backup-cli.js" backup "$qa/copy.sqlite"
-    runuser -u "$account" -- env DATABASE_PATH="$qa/copy.sqlite" "$node" "$candidate/api/dist/db/migrate.js"
-    runuser -u "$account" -- "$node" "$candidate/api/dist/db/backup-cli.js" verify "$qa/copy.sqlite"
+    runuser -u "$account" -- env NODE_ENV=production DATABASE_PATH="$qa/copy.sqlite" "$node" "$candidate/api/dist/db/migrate.js"
+    runuser -u "$account" -- "$node" "$candidate/api/dist/db/backup-cli.js" verify-restore "$qa/copy.sqlite"
     echo 'Migracoes verificadas em copia isolada.'
     if [[ "$candidate" != "$release" ]]; then
         install -m 0644 release-manifest.txt "$candidate/.publication-checksums"

@@ -41,6 +41,7 @@ export function loadConfig() {
     host: process.env.HOST ?? '127.0.0.1',
     port,
     databasePath: resolve(apiDirectory, process.env.DATABASE_PATH ?? '../../data/inimigos-do-gol.sqlite'),
+    operational: !local || process.env.NODE_ENV === 'production',
     auth,
     approvedCalibrationVersion: process.env.CALIBRATION_APPROVED_MODEL_VERSION,
     calibrationTestDate: testing ? process.env.CALIBRATION_TEST_DATE : undefined,

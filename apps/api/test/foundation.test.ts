@@ -1,13 +1,40 @@
-import { mkdtempSync, readFileSync, rmSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { provisionAdmin } from '../src/auth.js';
 import { openDatabase } from '../src/db/client.js';
 import { applyMigrations } from '../src/db/migrations.js';
 import { settings } from '../src/db/schema.js';
 
 describe('Fundação do SQLite', () => {
+  it('exige o banco provisionado antes de iniciar ou migrar em produção', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'idg-operational-'));
+    const path = join(directory, 'production.sqlite');
+    try {
+      expect(() => openDatabase(path, true)).toThrow();
+      expect(existsSync(path)).toBe(false);
+      writeFileSync(path, '');
+      expect(() => openDatabase(path, true)).toThrow();
+      expect(readFileSync(path)).toHaveLength(0);
+      const setup = openDatabase(path, false);
+      try {
+        applyMigrations(setup);
+        expect(() => openDatabase(path, true)).toThrow(/administrativa/);
+        await provisionAdmin(setup, { origin: 'https://gestao.example.test', secret: 'test-only-administrator-secret-1234',
+          trustedOrigins: [] }, 'qa@example.test', 'test-only-password', 'QA');
+      } finally { setup.sqlite.close(); }
+      const operational = openDatabase(path, true);
+      const app = buildApp(operational);
+      try {
+        expect((await app.inject('/api/health')).statusCode).toBe(200);
+        operational.sqlite.exec('DELETE FROM administrators');
+        expect((await app.inject('/api/health')).statusCode).toBe(503);
+      } finally { await app.close(); }
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
   it('migra cancelamentos comprovados sem atribuir funções históricas a rascunhos nem zerar o placar aberto', () => {
     const { sqlite } = openDatabase(':memory:');
     try {
@@ -88,6 +115,27 @@ describe('Fundação do SQLite', () => {
 });
 
 describe('API Fastify', () => {
+  it('preserva os erros do corpo da requisição e oculta detalhes internos', async () => {
+    const database = openDatabase(':memory:');
+    applyMigrations(database);
+    const app = buildApp(database);
+    app.get('/erro-interno', () => { throw new Error('detalhe privado'); });
+    try {
+      for (const [type, payload, expected] of [
+        ['application/json', '{', 400], ['application/xml', '<a/>', 415],
+        ['application/json', 'x'.repeat(1024 * 1024 + 1), 413],
+      ] as const) {
+        const res = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email',
+          headers: { host: '127.0.0.1:5174', 'content-type': type }, payload });
+        expect(res.statusCode).toBe(expected);
+        expect(res.json()).toEqual({ message: expect.any(String) });
+      }
+      const internal = await app.inject('/erro-interno');
+      expect(internal.statusCode).toBe(500);
+      expect(internal.body).not.toContain('detalhe privado');
+    } finally { await app.close(); }
+  });
+
   it('bloqueia a gestão e as sessões até a ativação terminar, mantendo a consulta pública', async () => {
     const marker = mkdtempSync(join(tmpdir(), 'idg-activation-'));
     const database = openDatabase(':memory:');

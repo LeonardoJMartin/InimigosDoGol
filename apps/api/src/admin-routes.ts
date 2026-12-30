@@ -18,6 +18,11 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
     if (error instanceof MatchConflict) return reply.code(409).send({ message: error.message, matchId: error.matchId });
     if (error instanceof PlayerConflict) return reply.code(409).send({ message: error.message });
     if (error instanceof DomainError) return reply.code(400).send({ message: error.message });
+    if (error instanceof Error && 'statusCode' in error) {
+      if (error.statusCode === 400) return reply.code(400).send({ message: 'Requisição inválida. Confira o conteúdo enviado.' });
+      if (error.statusCode === 413) return reply.code(413).send({ message: 'Conteúdo maior que o limite permitido.' });
+      if (error.statusCode === 415) return reply.code(415).send({ message: 'Tipo de conteúdo não suportado.' });
+    }
     request.log.error(error);
     return reply.code(500).send({ message: 'Não foi possível concluir a operação.' });
   });

@@ -50,7 +50,7 @@ Resultados antigos registrados gol a gol têm um editor de eventos que preserva 
 
 Se aparecer **Conferir histórico**, compare o registro com uma cópia anterior do banco antes de salvar. A versão antiga não permite confirmar a origem desse resultado. Até a conferência, vale o cadastro atual dos jogadores.
 
-Se aparecer **Conferir amostras de estreia**, compare os IDs com o backup da data do jogo. O aviso também pode aparecer em partidas corrigidas sem remarcação. Mantenha as amostras se estiverem corretas. Só substitua a lista quando tiver confirmado todos os atletas ativos na data daquela partida. O sistema recalcula os ratings posteriores ao substituir a lista.
+Se aparecer **Conferir amostras de estreia**, compare os IDs com o backup da data do jogo. O aviso também pode aparecer quando uma correção transfere a estreia para uma partida antiga sem lista de ativos. Nesse caso, o sistema usa provisoriamente os ativos atuais. Mantenha as amostras se estiverem corretas. Só substitua a lista quando tiver confirmado todos os atletas ativos na data daquela partida. O sistema recalcula os ratings posteriores ao substituir a lista.
 
 No placar, cada ação recebe um identificador único. Uma nova tentativa automática após perda de conexão reutiliza esse identificador. Se aparecer um aviso de falha ou de alteração simultânea, confira os totais atualizados antes de lançar novamente. Depois de atualizar a versão do sistema, recarregue as abas da gestão para usar os novos campos do placar.
 
@@ -64,7 +64,7 @@ O sorteio respeita bloqueios, goleiros e rodízio. Entre as alternativas até 0,
 
 ### Rating 1.2.1
 
-Antes da estreia, a estimativa de um jogador ativo acompanha a média da função do cadastro. A prévia considera a função e a data da escalação. Na estreia, o sistema guarda os IDs dos atletas ativos usados como referência para conseguir reproduzir o cálculo mesmo após cancelamento e nova finalização.
+Antes da estreia, a estimativa de um jogador ativo acompanha a média da função do cadastro. O histórico anual usa a última estimativa registrada até o fim do ano quando ainda não houve participação. Sem registro histórico, a tela exibe “Indisponível”. A prévia considera a função e a data da escalação. A primeira finalização de cada jogo guarda os IDs dos atletas ativos, inclusive quando ninguém estreia. Assim, uma correção que mude a data da estreia usa a lista da partida correspondente.
 
 O **goleiro fixo do grupo** e o **goleiro de aluguel** jogam a partida inteira em um único time. Basta escolher a modalidade e o goleiro na escalação efetiva. O sistema atribui os gols sofridos automaticamente. No revezamento, todos recebem a avaliação de linha e os gols sofridos contam somente para a equipe. É possível escalar até dois goleiros de aluguel, um por equipe. O cadastro de aluguel determina a modalidade quando o atleta é incluído em um time. Também é possível indicar a modalidade de aluguel na própria partida. O revezamento é exclusivo dos jogadores do grupo.
 
@@ -101,3 +101,5 @@ O [procedimento de publicação](deploy/README.md) descreve a preparação da VP
 No Windows, os atalhos de publicação executam `deploy/publicar.ps1`. O atalho local do placar também funciona sem a demonstração opcional em `.artifacts/`, usando os servidores de desenvolvimento e a conta local configurada acima.
 
 O administrador pode baixar uma cópia SQLite em **Configurações → Backup manual** e confirmar o armazenamento externo. A gestão alerta quando não há confirmação de uma cópia há mais de 30 dias. O procedimento de recuperação permite restaurar essa cópia em uma VPS nova.
+
+Se a resposta da gravação da visibilidade dos troféus se perder, a gestão consulta o servidor novamente. Enquanto não conseguir confirmar o estado, mantém o controle desabilitado e permite repetir a consulta.

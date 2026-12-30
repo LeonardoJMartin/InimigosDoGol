@@ -389,6 +389,34 @@ describe('Gestão e reprocessamento', () => {
     return { ...regular, A: team([1, 2, 3, 4, 9]) };
   }
 
+  it.each([true, false])('mantém a amostra ao transferir a estreia por cancelamento (inativar antes = %s)', (before) => {
+    const debut = debutAfterTenGames();
+    const game = { ...match('2027-01-11', debut), status: 'finalized' as const, result: result(debut) };
+    const first = management.saveMatch(game);
+    const next = management.saveMatch({ ...game, date: '2027-01-12' });
+    const deactivate = () => management.updatePlayer({ ...player, active: false }, 8, 0);
+    if (before) deactivate();
+    management.cancelMatch(first.id, first.revision, '', []);
+    if (!before) deactivate();
+    const shifted = management.match(next.id);
+    expect(shifted.ratings).toEqual(first.ratings);
+    expect(shifted.openingReview).toBe(false);
+    expect(management.preview(next.date, debut, next.id, true).strength).toEqual(shifted.effectiveStrength);
+  });
+
+  it('inclui um estreante em correção com a referência da primeira finalização', () => {
+    const debut = debutAfterTenGames();
+    const first = management.saveMatch({ ...match('2027-01-11', debut), status: 'finalized', result: result(debut) });
+    management.updatePlayer({ ...player, active: false }, 8, 0);
+    const corrected = { ...debut, A: team([...debut.A.players, 10]) };
+    const preview = management.preview(first.date, corrected, first.id, true);
+    const saved = management.saveMatch({ ...match(first.date, corrected), status: 'finalized', result: result(corrected) }, first.id);
+    expect(saved.effectiveStrength).toEqual(preview.strength);
+    const ninth = saved.ratings.find(r => r.player === 9)!;
+    expect(ninth.openingActiveIds).toContain(8);
+    expect(saved.ratings.find(r => r.player === 10)).toMatchObject({ before: ninth.before, openingActiveIds: ninth.openingActiveIds });
+  });
+
   it.each([false, true])('recupera a estreia devolvida automaticamente à preparação (remarcar = %s)', (move) => {
     let date = '2027-01-12';
     management = new Management(database.db, undefined, () => date);

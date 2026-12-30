@@ -61,6 +61,11 @@ export const playerCreations = sqliteTable('player_creations', {
   creationHash: text('creation_hash').notNull(),
 });
 export const seasons = sqliteTable('seasons', { year: integer('year').primaryKey() });
+export const newcomerEstimates = sqliteTable('newcomer_estimates', {
+  year: integer('year').notNull(),
+  playerId: integer('player_id').notNull().references(() => players.id),
+  rating: real('rating').notNull(),
+}, (table) => [primaryKey({ columns: [table.year, table.playerId] })]);
 export const matches = sqliteTable('matches', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   revision: integer('revision').notNull().default(0),
@@ -74,6 +79,7 @@ export const matches = sqliteTable('matches', {
   historicalLineups: text('historical_lineups', { mode: 'json' }).$type<{ planned: Composition; effective: Composition }>(),
   historyReview: integer('history_review', { mode: 'boolean' }).notNull().default(false),
   openingReview: integer('opening_review', { mode: 'boolean' }).notNull().default(false),
+  openingRoster: text('opening_roster', { mode: 'json' }).$type<number[]>(),
   result: text('result', { mode: 'json' }).$type<Result>(),
   liveCounts: text('live_counts', { mode: 'json' }).$type<PlayerCount[]>().notNull().default([]),
   liveRevision: integer('live_revision').notNull().default(0),

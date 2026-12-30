@@ -18,7 +18,8 @@ if (!name?.trim() && process.stdin.isTTY) {
   }
 }
 if (!name?.trim()) throw new Error('Informe o nome da pessoa administradora ou configure ADMIN_NAME no ambiente.');
-const database = openDatabase(config.databasePath);
+// O provisionamento explícito pode criar a primeira base em produção.
+const database = openDatabase(config.databasePath, false);
 try {
   applyMigrations(database);
   await provisionAdmin(database, config.auth, email, password, name);

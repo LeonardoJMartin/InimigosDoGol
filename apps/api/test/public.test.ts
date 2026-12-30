@@ -64,6 +64,27 @@ it('vira o ano no relógio da gestão, reinicia os totais e mantém o rating de 
   expect(first.ratings.find(p => p.player === 1)!.before).toBe(closing);
 });
 
+it('conserva a estimativa anual sem estreia, inclusive após alteração cadastral e estreia no ano seguinte', () => {
+  let today = '2027-12-31';
+  const service = new Management(database.db, undefined, () => today);
+  for (let i = 0; i < 10; i++) service.saveMatch({ ...input, status: 'finalized', result });
+  const rating = () => seasonData(service, '2027').players.find(p => p.id === 9)!.statistics.rating;
+  const closing = rating();
+  expect(closing).not.toBe(50);
+  expect(closing).not.toBeNull();
+  today = '2028-01-01';
+  expect(rating()).toBe(closing);
+  service.updatePlayer({ name: 'Atleta 9', nickname: '', active: true, hired: false, positions: ['goleiro'] }, 9, 0);
+  expect(service.players().find(p => p.id === 9)!.rating).not.toBe(closing);
+  const added = service.savePlayer({ name: 'Novo', nickname: '', photo: '', active: true, hired: false, positions: [] });
+  expect(seasonData(service, '2027').players.find(p => p.id === added.id)!.statistics.rating).toBeNull();
+  service.saveMatch({ ...input, date: today, status: 'finalized', result: {
+    ...result, composition: { ...result.composition, A: plan.A },
+    participants: [...result.participants, { player: 9, reference: 'A', sides: ['A'], role: 'line' }],
+  } });
+  expect(rating()).toBe(closing);
+});
+
 it('divulga somente a publicação confirmada, remarcação e cancelamento sem vazar os rascunhos', async () => {
   const draft = management.saveMatch(input);
   expect((await read()).matches).toEqual([]);

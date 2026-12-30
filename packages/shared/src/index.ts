@@ -245,7 +245,7 @@ export interface PublicStatistics {
   losses: number;
   goals: number;
   assists: number;
-  rating: number;
+  rating: number | null;
   provisional: boolean;
   scored: number;
   conceded: number;

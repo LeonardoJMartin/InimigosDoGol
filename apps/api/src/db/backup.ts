@@ -20,27 +20,73 @@ function verifySchema(db: Database.Database) {
     for (const migration of migrations.slice(0, versions.length)) {
       for (const statement of migration.sql) reference.exec(statement);
     }
-    const columns = `SELECT t.name, c.name AS column_name, c.type, c.pk FROM sqlite_schema t,
+    const columns = `SELECT t.name, c.name AS column_name, c.type, c.pk, c."notnull" FROM sqlite_schema t,
       pragma_table_info(t.name) c WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%'
       AND t.name <> '__drizzle_migrations' ORDER BY t.name, c.cid`;
-    if (JSON.stringify(db.prepare(columns).all()) !== JSON.stringify(reference.prepare(columns).all()) ||
+    const indexes = `SELECT t.name, i.name AS idx, i."unique", i.partial, c.seqno, c.name AS col, c.coll
+      FROM sqlite_schema t, pragma_index_list(t.name) i, pragma_index_xinfo(i.name) c
+      WHERE t.type = 'table' AND t.name <> '__drizzle_migrations' AND c.key = 1
+      ORDER BY t.name, i.name, c.seqno`;
+    const references = `SELECT t.name, f."from", f."table", f."to", f.on_update, f.on_delete
+      FROM sqlite_schema t, pragma_foreign_key_list(t.name) f WHERE t.type = 'table'
+      ORDER BY t.name, f."from", f."table", f."to"`;
+    if ([columns, indexes, references].some(query =>
+      JSON.stringify(db.prepare(query).all()) !== JSON.stringify(reference.prepare(query).all())) ||
         !db.prepare('SELECT 1 FROM settings WHERE id=1').get()) {
       throw new Error('Estrutura ou configuração do banco IDG inválida.');
     }
   } finally { reference.close(); }
+  return versions.length - 1;
 }
 
-export function verifyDatabase(filename: string, options: { restore?: boolean; expectedInventory?: string } = {}) {
-  if (!statSync(filename).size) throw new Error('O arquivo de backup está vazio.');
-  const db = new Database(filename, { readonly: true, fileMustExist: true });
-  try {
+function verifyHistory(db: Database.Database, version: number) {
+  // As consultas são montadas apenas com nomes fixos, conforme a versão da cópia.
+  const arrays = ['selected'];
+  const objects = ['planned', 'result', 'published', 'effective_strength', 'model'];
+  if (version >= 3) objects.push('last_published');
+  if (version >= 5) arrays.push('live_counts');
+  if (version >= 10) objects.push('historical_lineups');
+  if (version >= 12) arrays.push('opening_roster');
+  function checkJson(table: string, lists: string[], records: string[]) {
+    const invalid = [...lists, ...records].map(name =>
+      `(${name} IS NOT NULL AND CASE WHEN json_valid(${name}) THEN json_type(${name}) <> '${lists.includes(name) ? 'array' : 'object'}' ELSE 1 END)`);
+    if (db.prepare(`SELECT 1 FROM ${table} WHERE ${invalid.join(' OR ')} LIMIT 1`).get()) {
+      throw new Error('JSON inválido na tabela ' + table + '.');
+    }
+  }
+  checkJson('players', ['positions'], []);
+  checkJson('matches', arrays, objects);
+  checkJson('rating_history', [], ['snapshot']);
+  if (version >= 9) checkJson('opening_cohorts', ['active_ids'], []);
+  // Compare os IDs nas duas direções. A contagem sozinha não detecta uma substituição.
+  if (db.prepare(`SELECT 1 FROM matches m WHERE m.status = 'finalized' AND (
+    json_type(m.result, '$.participants') IS NOT 'array' OR json_array_length(m.result, '$.participants') = 0
+    OR json_type(m.result, '$.composition') IS NOT 'object' OR json_type(m.result, '$.score') IS NOT 'object'
+    OR json_type(m.result, '$.composition.A.players') IS NOT 'array' OR json_type(m.result, '$.composition.B.players') IS NOT 'array'
+    OR json_type(m.result, '$.score.A') IS NOT 'integer' OR json_type(m.result, '$.score.B') IS NOT 'integer'
+    OR json_type(m.result, '$.goals') IS NOT 'array'
+    OR (SELECT count(*) FROM rating_history h WHERE h.match_id = m.id) <> json_array_length(m.result, '$.participants')
+    OR (SELECT count(DISTINCT json_extract(p.value, '$.player')) FROM json_each(m.result, '$.participants') p
+      JOIN rating_history h ON h.match_id = m.id AND h.player_id = json_extract(p.value, '$.player')
+      WHERE json_type(p.value, '$.player') = 'integer' AND json_extract(h.snapshot, '$.player') = h.player_id
+        AND json_type(h.snapshot, '$.before') IN ('real','integer') AND json_type(h.snapshot, '$.after') IN ('real','integer')
+    ) <> json_array_length(m.result, '$.participants')
+  ) LIMIT 1`).get()) throw new Error('Resultado e avaliações dos participantes não correspondem.');
+}
+
+export function hasAdministrator(db: Database.Database) {
+  return !!db.prepare(`SELECT 1 FROM administrators a JOIN user u ON u.id = a.user_id
+    JOIN account c ON c.userId = u.id WHERE c.providerId = 'credential'
+    AND length(trim(u.email)) > 0 AND length(c.password) > 0 LIMIT 1`).get();
+}
+
+export function verifyConnection(db: Database.Database, options: { restore?: boolean; expectedInventory?: string } = {}) {
+  return db.transaction(() => {
     if (db.pragma('integrity_check', { simple: true }) !== 'ok' || db.prepare('PRAGMA foreign_key_check').all().length) {
       throw new Error('O banco não passou na verificação de integridade.');
     }
-    verifySchema(db);
-    if (options.restore && !db.prepare(`SELECT 1 FROM administrators a JOIN user u ON u.id = a.user_id
-      JOIN account c ON c.userId = u.id WHERE c.providerId = 'credential'
-      AND length(trim(u.email)) > 0 AND length(c.password) > 0 LIMIT 1`).get()) {
+    verifyHistory(db, verifySchema(db));
+    if (options.restore && !hasAdministrator(db)) {
       throw new Error('A restauração exige uma conta administrativa com e-mail e senha cadastrados.');
     }
     const inventory = db.prepare(`SELECT 'a' || (SELECT count(*) FROM administrators)
@@ -49,6 +95,14 @@ export function verifyDatabase(filename: string, options: { restore?: boolean; e
       throw new Error('O inventário da cópia não corresponde ao esperado. Encontrado ' + inventory + '.');
     }
     return inventory;
+  })();
+}
+
+export function verifyDatabase(filename: string, options: { restore?: boolean; expectedInventory?: string } = {}) {
+  if (!statSync(filename).size) throw new Error('O arquivo de backup está vazio.');
+  const db = new Database(filename, { readonly: true, fileMustExist: true });
+  try {
+    return verifyConnection(db, options);
   } finally { db.close(); }
 }
 

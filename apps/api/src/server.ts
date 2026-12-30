@@ -5,7 +5,7 @@ import { applyMigrations } from './db/migrations.js';
 import { Management } from './domain/service.js';
 
 const config = loadConfig();
-const database = openDatabase(config.databasePath);
+const database = openDatabase(config.databasePath, config.operational);
 const today = config.calibrationTestDate ? () => config.calibrationTestDate! : undefined;
 
 try {

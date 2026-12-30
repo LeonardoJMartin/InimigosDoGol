@@ -165,7 +165,7 @@ export function LineupsPage() {
 function StatValue({ stats, metric }: { stats: PublicStatistics; metric: Metric }) {
   const value = stats[metric];
   if (metric === 'ratingChange') return <>{formatRating(value)}</>;
-  return <>{metric === 'rating' ? <>{formatRating(stats.rating)} {stats.provisional && <small className="public-badge">Provisório</small>}</> :
+  return <>{metric === 'rating' ? <>{formatRating(stats.rating)} {stats.rating !== null && stats.provisional && <small className="public-badge">Provisório</small>}</> :
     value === null ? 'Indisponível' : metric === 'pointsRate' ? points(value) + '%' : Number.isInteger(value) ? value : points(value)}</>;
 }
 export function RankingsPage() {

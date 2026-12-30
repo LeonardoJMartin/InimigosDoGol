@@ -35,7 +35,7 @@ function OpeningReview({ match, disabled, onReview }: {
   const valid = /^\s*[1-9]\d*(\s*,\s*[1-9]\d*)*\s*$/.test(ids);
   return <fieldset className="event-card" disabled={disabled}>
     <legend>Conferir amostras de estreia</legend>
-    <p>Uma remarcação antiga pode ter mantido os atletas ativos da data anterior. Compare as listas com o backup da data do jogo. As amostras atuais continuam em uso.</p>
+    <p>A lista de ativos da data do jogo pode estar ausente ou desatualizada. Compare as amostras com o backup da partida. As amostras atuais continuam em uso.</p>
     {samples.map(row => <p key={row.player}>Estreante #{row.player} · IDs ativos {row.openingActiveIds!.join(', ') || 'nenhum'}</p>)}
     {!samples.length && <p>Esta partida não usa uma média de estreia no cálculo atual.</p>}
     {match.status !== 'finalized' ? <p>Conclua a recuperação do resultado para conferir as amostras ou remarque com limpeza.</p> : <>
@@ -49,6 +49,21 @@ function OpeningReview({ match, disabled, onReview }: {
   </fieldset>;
 }
 
+function usePreview(date: string, composition: Composition | undefined, id: number | undefined,
+  effective: boolean, onError: (message: string) => void) {
+  const [loaded, setLoaded] = useState<{ date: string; composition: Composition; id?: number; preview: Preview }>();
+  useEffect(() => {
+    setLoaded(undefined);
+    if (!composition || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '2027-01-01') return;
+    const controller = new AbortController();
+    void api<Preview>('admin/preview', 'POST', { date, composition, id, effective }, controller.signal)
+      .then(preview => { if (!controller.signal.aborted) setLoaded({ date, composition, id, preview }); })
+      .catch((failure: unknown) => { if (!controller.signal.aborted) onError(message(failure)); });
+    return () => controller.abort();
+  }, [date, composition, id, effective, onError]);
+  return loaded && loaded.date === date && loaded.composition === composition && loaded.id === id ? loaded.preview : null;
+}
+
 export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const [players, setPlayers] = useState<Player[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
@@ -59,9 +74,10 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const [id, setId] = useState<number | undefined>();
   const [form, setForm] = useState<MatchForm>(blank);
   const [editSession, setEditSession] = useState(0);
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [effectivePreview, setEffectivePreview] = useState<Preview | null>(null);
   const [error, setError] = useState('');
+  const actual = form.result?.composition;
+  const preview = usePreview(form.date, form.planned, id, false, setError);
+  const effectivePreview = usePreview(form.date, actual, id, true, setError);
   const [success, setSuccess] = useState('');
   const [pending, setPending] = useState(false);
   function refresh() {
@@ -69,23 +85,6 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
       .then(([players, matches, seasons]) => { setPlayers(players); setMatches(matches); setSeasons(seasons); });
   }
   useEffect(() => { void refresh().catch((failure: unknown) => setError(message(failure))); }, []);
-  useEffect(() => {
-    let current = true;
-    if (!form.date || Number(form.date.slice(0, 4)) < 2027) return;
-    setPreview(null);
-    void api<Preview>('admin/preview', 'POST', { date: form.date, composition: form.planned, id })
-      .then((result) => { if (current) setPreview(result); }).catch((failure: unknown) => { if (current) setError(message(failure)); });
-    return () => { current = false; };
-  }, [form.date, form.planned, id]);
-  const actual = form.result?.composition;
-  useEffect(() => {
-    let current = true;
-    if (!actual || !form.date || Number(form.date.slice(0, 4)) < 2027) return;
-    setEffectivePreview(null);
-    void api<Preview>('admin/preview', 'POST', { date: form.date, composition: actual, id, effective: true })
-      .then((result) => { if (current) setEffectivePreview(result); }).catch((failure: unknown) => { if (current) setError(message(failure)); });
-    return () => { current = false; };
-  }, [form.date, actual, id]);
   function reset() { setId(undefined); setForm(blank()); setError(''); setSuccess(''); }
   function open(match: Match, drawHistory?: DrawHistory) {
     setId(match.id); setForm({ ...editable(match), drawHistory }); setEditSession((session) => session + 1); setError(''); setSuccess('');
