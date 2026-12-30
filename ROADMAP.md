@@ -43,7 +43,7 @@ A revisão das alterações sobre `c15dc6c` identificou quatro falhas na recuper
 | 5 | Calibração e liberação da escalação inteligente | Modelo 1.2.1 em produção. Coleta em 0 de 10 partidas válidas. Calibração e liberação pendentes |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
-**Produção em 30/12/2026** — À 1h10 de Brasília, a VPS Oracle passou a executar a [versão `e4cc79b`](#publicação-na-vps-oracle-em-30-de-dezembro-de-2026), com a migração `0011_player_creations_and_opening_review`, validação de backups e proteção contra cadastros duplicados.
+**Produção em 30/12/2026** — Às 2h54 de Brasília, a VPS Oracle passou a executar a [versão `65f7279`](#publicação-das-correções-em-30-de-dezembro-de-2026), com preservação das estimativas anuais de rating e verificação do banco antes da ativação.
 
 A coleta começará com a primeira partida da temporada de 2027. A ativação do sorteio inteligente dependerá de pelo menos dez partidas realizadas e finalizadas, 4 × 4 ou 5 × 5, e da validação do algoritmo. Semanas sem jogo e cancelamentos poderão estender o período de coleta.
 
@@ -298,6 +298,16 @@ O [CI nº 27](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/5267
 **QA automatizado aprovado** — O Chromium validou oito páginas em cada perfil, desktop e celular emulado, incluindo o acesso à gestão. O HTML e os arquivos de entrada servidos por HTTPS coincidiram com os pacotes do CI. A API respeitou a separação dos domínios e bloqueou os acessos administrativos sem sessão.
 
 Em uma cópia descartável do backup posterior à publicação, repetir o cadastro com a mesma chave retornou o mesmo jogador. Alterar os dados e reutilizar a chave gerou HTTP 409. Também passaram login e logout, proteção das fotos, dez partidas sintéticas, sorteio e bloqueio após correção para nove partidas, 100 consultas públicas e restauração. O teste atingiu 149,1 MiB de memória no pico. A cópia foi removida e o inventário de produção foi conferido novamente.
+
+### Publicação das correções em 30 de dezembro de 2026
+
+O [CI nº 29](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/52689612883) aprovou o [commit `65f7279`](https://github.com/LeonardoJMartin/InimigosDoGol/commit/65f72795f14c89db8be865856e7065048dff593b). Os hashes SHA-256 da API Linux, do site público e da gestão coincidiram com o manifesto. A migração `0012_match_roster_and_estimates` passou primeiro em uma cópia isolada. A VPS substituiu `e4cc79b` às 05h54 UTC.
+
+**Dados e recuperação** — O banco e as cópias `pre-deploy-20261230T055427Z-65f72795f14c89db8be865856e7065048dff593b.sqlite` e `daily-20261230T055455Z.sqlite` passaram em `verify-restore` com três administradores, 17 jogadores e nenhuma partida. Os valores das colunas preexistentes coincidiram nas 14 tabelas comparadas. A nova tabela registrou 17 estimativas. O backup diário está ativo. A gestão ainda não registra confirmação de cópia externa.
+
+**QA automatizado em produção** — O Chromium aprovou 20 navegações por HTTPS em computador e celular emulado, incluindo as rotas diretas da gestão sem sessão. Os 48 arquivos dos dois sites coincidiram com os pacotes do CI. A API respeitou a separação dos domínios. O único erro HTTP 5xx observado foi o 503 previsto no teste de bloqueio durante a ativação. Caddy, MyFinances e seu túnel mantiveram os mesmos processos.
+
+**QA em restauração isolada** — A API publicada passou nos testes de login, logout, invalidação de sessão, cadastro sem duplicação, prévia de escalação, finalização, correção e consulta pública do resultado. Uma edição com revisão desatualizada recebeu HTTP 409. A cópia descartável foi removida e o inventário de produção foi verificado novamente.
 
 ## Etapa 6 — Evolução e fechamento anual
 
