@@ -180,6 +180,7 @@ export interface RatingModel {
 }
 export interface Preview {
   strength: MatchStrength;
+  sizeWarning: string | null;
   model: RatingModel;
   validMatches: number;
   drawAvailable: boolean;
@@ -288,6 +289,7 @@ export interface TrophyRanking {
 }
 export interface PublicLineup {
   date: string;
+  preferences: Record<number, Position[]>;
   composition: Composition;
   strength: MatchStrength;
   model: RatingModel;

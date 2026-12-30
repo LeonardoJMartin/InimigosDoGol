@@ -232,6 +232,29 @@ describe('Gestão e reprocessamento', () => {
     expect(management.matches()).toHaveLength(1);
   });
 
+  it.each([4, 5] as const)('confere jogadores únicos na prévia efetiva do formato %i', (format) => {
+    const ids = Array.from({ length: 2 * format }, (_, i) => i + 1);
+    const planned = { format, A: team(ids.slice(0, format)), B: team(ids.slice(format)) };
+    const short = { ...planned, B: team(ids.slice(format - 1, -1)) };
+    const day = '2027-03-01';
+    expect(() => management.saveMatch({ ...match(day, planned), status: 'finalized', result: result(short) }))
+      .toThrow(/únicos insuficientes/);
+    const preview = (teams: Composition) => management.preview(day, teams, undefined, true).strength;
+    expect(preview(short)).toMatchObject({ A: { complete: false, total: 47.5 }, B: { complete: false, total: 47.5 } });
+    const swapped = { ...planned, B: team(ids.slice(format - 1)) };
+    const valid = preview(swapped);
+    expect(valid).toMatchObject({ A: { complete: true }, B: { complete: true } });
+    expect(management.saveMatch({ ...match(day, planned), status: 'finalized', result: result(swapped) }).effectiveStrength)
+      .toEqual(valid);
+  });
+
+  it('sinaliza excesso de jogadores únicos na prévia efetiva', () => {
+    for (const id of [12, 13]) management.savePlayer({ ...player, name: 'Atleta ' + id });
+    const teams: Composition = { format: 4, A: team([1, 2, 3, 4, 5, 6, 7]), B: team([8, 9, 10, 11, 12, 13]) };
+    expect(management.preview('2027-03-01', teams, undefined, true).strength)
+      .toMatchObject({ A: { complete: false }, B: { complete: false } });
+  });
+
   it('calcula as forças de 4x4/5x5 e todos os jogadores de rodízio', () => {
     const preview = management.preview('2027-01-05', composition);
     expect(preview.strength.A.total).toBe(47.5);

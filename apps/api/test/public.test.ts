@@ -161,6 +161,21 @@ it('lista fotos administrativas por URL e distingue manter, substituir e remover
   expect((await app.inject({ url, headers })).statusCode).toBe(404);
 });
 
+it('conserva as preferências de cada publicação sem expor o cadastro interno', async () => {
+  const player = { name: 'Atleta 1', nickname: '', hired: false, active: true };
+  management.updatePlayer({ ...player, positions: ['fixo', 'ala'] }, 1, 0);
+  const confirmed = { ...input, status: 'confirmed' as const };
+  const saved = management.saveMatch(confirmed);
+  management.updatePlayer({ ...player, positions: ['pivô'] }, 1, 1);
+  management.saveMatch({ ...confirmed, date: '2027-01-12' }, saved.id, saved.revision);
+  management.updatePlayer({ ...player, positions: ['goleiro'] }, 1, 2);
+  const match = (await read()).matches[0]!;
+  expect(match.originalLineup).toMatchObject({ preferences: { 1: ['fixo', 'ala'], 2: [] } });
+  expect(match.lineup).toMatchObject({ preferences: { 1: ['pivô'], 2: [] } });
+  expect(match.originalLineup).not.toHaveProperty('ratings');
+  expect(match.lineup).not.toHaveProperty('ratings');
+});
+
 it.each([true, false])('reconfirma com força atual e preserva a original, passando pela preparação = %s', async (draft) => {
   const confirmed = management.saveMatch({ ...input, status: 'confirmed' });
   management.saveMatch({ ...input, status: 'finalized', date: '2027-01-01', result });

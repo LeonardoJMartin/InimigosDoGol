@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, count, eq, getTableColumns, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import type { CalibrationStatus, Composition, DrawRequest, HomeSummary, Match, MatchInput, LiveMatch, LiveChange, PlayerCount, Player, PlayerInput, RatingSnapshot } from '@idg/shared';
 import type { openDatabase } from '../db/client.js';
 import { matches, matchPlayers, players, playerCreations, ratingHistory, seasons, settings, openingCohorts, liveActions, newcomerEstimates } from '../db/schema.js';
 import { evaluate, expectedGoals, model, strength } from './rating.js';
-import { DomainError, MatchConflict, PlayerConflict, countedScore, hiredIds, historicalLineups, validateCounts, validateComposition, validateHiredKeepers, validateMatch } from './validation.js';
+import { DomainError, MatchConflict, PlayerConflict, countedScore, effectiveSizeWarning, hiredIds, historicalLineups, validateCounts, validateComposition, validateHiredKeepers, validateMatch } from './validation.js';
 import { suggestDraw } from './draw.js';
 import { calibrationReport } from './calibration.js';
 
@@ -300,9 +301,19 @@ export class Management {
       const row = savedOpenings.get(match.id + ':' + playerId);
       return row?.sourceDate === match.date ? row.activeIds : match.openingRoster;
     }
+    const pendingSamples = new Map<number, Map<number, number[]>>();
     let count = 0;
     if (persist) {
       this.report = undefined;
+      // Uma alteração em outro jogo pode mudar as estreias de uma conferência já aberta.
+      const pending = this.db.select({ matchId: ratingHistory.matchId, snapshot: ratingHistory.snapshot })
+        .from(ratingHistory).innerJoin(matches, eq(matches.id, ratingHistory.matchId))
+        .where(eq(matches.openingReview, true)).all();
+      for (const { matchId, snapshot } of pending) {
+        const samples = pendingSamples.get(matchId) ?? new Map<number, number[]>();
+        if (snapshot.openingActiveIds) samples.set(snapshot.player, snapshot.openingActiveIds);
+        pendingSamples.set(matchId, samples);
+      }
       this.db.delete(ratingHistory).run();
       this.db.update(matches).set({ effectiveStrength: null, model: null, recalculatedAt: null }).run();
     }
@@ -363,7 +374,9 @@ export class Management {
           keeperByMode: snapshot.keeperByMode });
         if (persist) this.db.insert(ratingHistory).values({ matchId: match.id, playerId: player.id, snapshot }).run();
       }
+      const prior = pendingSamples.get(match.id);
       if (persist) this.db.update(matches).set({ effectiveStrength: teams, model, recalculatedAt: new Date().toISOString(),
+        ...(prior && !isDeepStrictEqual(prior, openings) && { revision: match.revision + 1 }),
         ...(needsReview && { openingReview: true, openingRoster: currentActiveIds }) }).where(eq(matches.id, match.id)).run();
       count++;
     }
@@ -399,13 +412,15 @@ export class Management {
       if (cohort && !player.appearances) player.rating = openingRatings(state, roles, count, cohort)[role(player.id)];
     }
     const measured = strength(composition, seeded);
+    const sizeWarning = effective ? effectiveSizeWarning(composition) : null;
+    if (sizeWarning) measured.A.complete = measured.B.complete = false;
     if (!effective) {
       const balanced = Math.abs(composition.A.players.length - composition.B.players.length) <= 1;
       for (const side of ['A', 'B'] as const) measured[side].complete &&= balanced && composition[side].players.length <= composition.format + 2;
     }
     const calibration = this.drawStatus();
     const validMatches = Math.min(count, calibration.validMatches);
-    return { strength: measured, model, validMatches,
+    return { strength: measured, model, validMatches, sizeWarning,
       drawAvailable: validMatches >= model.calibrationGames && calibration.drawAvailable, players: [...seeded.values()] };
   }
 

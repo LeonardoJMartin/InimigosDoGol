@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { migrationsFolder } from './migrations.js';
+import { validateStoredResult } from '../domain/validation.js';
 
 function verifySchema(db: Database.Database) {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='__drizzle_migrations'").get()) {
@@ -58,14 +59,18 @@ function verifyHistory(db: Database.Database, version: number) {
   checkJson('matches', arrays, objects);
   checkJson('rating_history', [], ['snapshot']);
   if (version >= 9) checkJson('opening_cohorts', ['active_ids'], []);
+  const finalized = db.prepare<[], { id: number; selected: string; result: string | null }>(
+    "SELECT id, selected, result FROM matches WHERE status = 'finalized'");
+  for (const match of finalized.iterate()) {
+    try {
+      validateStoredResult(match.result && JSON.parse(match.result), JSON.parse(match.selected));
+    } catch (cause) {
+      throw new Error('Resultado inválido na partida #' + match.id + '.', { cause });
+    }
+  }
   // Compare os IDs nas duas direções. A contagem sozinha não detecta uma substituição.
   if (db.prepare(`SELECT 1 FROM matches m WHERE m.status = 'finalized' AND (
-    json_type(m.result, '$.participants') IS NOT 'array' OR json_array_length(m.result, '$.participants') = 0
-    OR json_type(m.result, '$.composition') IS NOT 'object' OR json_type(m.result, '$.score') IS NOT 'object'
-    OR json_type(m.result, '$.composition.A.players') IS NOT 'array' OR json_type(m.result, '$.composition.B.players') IS NOT 'array'
-    OR json_type(m.result, '$.score.A') IS NOT 'integer' OR json_type(m.result, '$.score.B') IS NOT 'integer'
-    OR json_type(m.result, '$.goals') IS NOT 'array'
-    OR (SELECT count(*) FROM rating_history h WHERE h.match_id = m.id) <> json_array_length(m.result, '$.participants')
+    (SELECT count(*) FROM rating_history h WHERE h.match_id = m.id) <> json_array_length(m.result, '$.participants')
     OR (SELECT count(DISTINCT json_extract(p.value, '$.player')) FROM json_each(m.result, '$.participants') p
       JOIN rating_history h ON h.match_id = m.id AND h.player_id = json_extract(p.value, '$.player')
       WHERE json_type(p.value, '$.player') = 'integer' AND json_extract(h.snapshot, '$.player') = h.player_id

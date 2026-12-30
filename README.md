@@ -77,7 +77,7 @@ O **goleiro fixo do grupo** e o **goleiro de aluguel** jogam a partida inteira e
 
 ## Verificação
 
-Cada correção segue a [regra permanente de regressão](AGENTS.md). Registre por falha como o mesmo teste reproduziu o defeito na revisão anterior e passou na corrigida. Veja a [validação das sete falhas](docs/regressao-65f7279.md).
+Cada correção segue a [regra permanente de regressão](AGENTS.md). Registre por falha como o mesmo teste reproduziu o defeito na revisão anterior e passou na corrigida. Consulte a [validação das sete falhas de 65f7279](docs/regressao-65f7279.md) e a [regressão das seis falhas encontradas em bb66937](docs/regressao-bb66937.md).
 
 ```sh
 pnpm exec playwright install chromium

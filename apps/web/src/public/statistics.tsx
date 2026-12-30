@@ -1,5 +1,5 @@
 import { formatRating } from '../lib/format-rating';
-import { lazy, Suspense, useId, useState } from 'react';
+import { Component, lazy, Suspense, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { PublicPlayerSummary, PublicSeason, KeeperStatistics, PairStatistics } from '@idg/shared';
 import { Card } from '../components/ui/card';
@@ -8,6 +8,16 @@ import { RankingPlace } from './ranking-place';
 import { teamNamesFor } from '../lib/team-names';
 
 const RatingChart = lazy(() => import('./rating-chart'));
+
+class ChartBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <p role="alert">Não foi possível carregar o gráfico. Os valores continuam no histórico.{' '}
+      <button className="public-link" onClick={() => window.location.reload()}>Recarregar página</button></p>;
+  }
+}
 
 export const number = (value: number | null, digits = 2) => value === null ? 'Indisponível' : value.toLocaleString('pt-BR', { maximumFractionDigits: digits });
 export const percent = (value: number | null) => value === null ? 'Indisponível' : number(value) + '%';
@@ -27,9 +37,11 @@ export function StatisticInfo() {
 export function RatingEvolution({ player }: { player: PublicPlayerSummary }) {
   if (!player.history.length) return null;
   return <Card className="management-card"><h2>Evolução no rating</h2><p>Variação no período: {formatRating(player.statistics.ratingChange)} pontos.</p>
-    <div className="rating-chart" role="img" aria-label="Gráfico da evolução no rating. Os valores individuais estão no histórico de partidas.">
-      <Suspense fallback={<p className="muted">Carregando gráfico…</p>}><RatingChart history={player.history} /></Suspense>
-    </div></Card>;
+    <ChartBoundary key={player.id}>
+      <div className="rating-chart" role="img" aria-label="Gráfico da evolução no rating. Os valores individuais estão no histórico de partidas.">
+        <Suspense fallback={<p className="muted">Carregando gráfico…</p>}><RatingChart history={player.history} /></Suspense>
+      </div>
+    </ChartBoundary></Card>;
 }
 
 const keeperMetrics = [ ['games', 'Partidas no gol'], ['conceded', 'Gols sofridos'],

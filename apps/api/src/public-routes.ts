@@ -7,6 +7,7 @@ import { statistics, trophies } from './domain/statistics.js';
 
 function publicLineup(published: PublishedLineup | null): PublicLineup | null {
   return published ? { date: published.date, composition: published.composition,
+    preferences: Object.fromEntries(published.ratings.map(({ id, positions }) => [id, positions])),
     strength: published.strength, model: published.parameters } : null;
 }
 

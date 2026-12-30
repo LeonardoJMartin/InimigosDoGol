@@ -5,6 +5,79 @@ import { localOrigin, ports } from './origins';
 const publicUrl = localOrigin(ports.public);
 const adminUrl = localOrigin(ports.admin);
 
+test('bloqueia cancelamento com data alterada após falha ao atualizar o histórico', async ({ page }) => {
+  let created = false;
+  await page.route('**/api/auth/get-session', route => route.fulfill({ json: { user: { name: 'QA' } } }));
+  await page.route('**/api/admin/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/admin/matches') {
+      if (route.request().method() === 'POST') {
+        const input = route.request().postDataJSON();
+        expect(input.date).toBe('2027-02-01');
+        created = true;
+        return route.fulfill({ status: 201, json: { ...input, id: 1, revision: 0, liveRevision: 0, ratings: [], season: 2027 } });
+      }
+      if (created) return route.fulfill({ status: 502, json: { message: 'Consulta interrompida.' } });
+    }
+    if (path === '/api/admin/backup/status') return route.fulfill({ json: { overdue: false } });
+    if (path === '/api/admin/preview') return route.fulfill({ json: null });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto(adminUrl + '/partidas');
+  const date = page.getByLabel('Data local');
+  const cancel = page.getByRole('button', { name: 'Cancelar partida' });
+  await date.fill('2027-02-01');
+  await page.getByRole('button', { name: 'Salvar preparação' }).click();
+  await expect(page.getByText(/Consulta interrompida/)).toBeVisible();
+  await expect(cancel).toBeEnabled();
+  await date.fill('2027-02-08');
+  await expect(cancel).toBeDisabled();
+  await expect(page.getByLabel(/Limpar o placar ao vivo/)).toBeVisible();
+  await date.fill('2027-02-01');
+  await expect(cancel).toBeEnabled();
+});
+
+test('mantém o histórico e a navegação quando o gráfico falha', async ({ page }) => {
+  await page.route('**/api/public/season*', async route => {
+    const data = await (await route.fetch()).json();
+    const player = { id: 1, name: 'Atleta 1', positions: [], active: true, rating: 51,
+      statistics: { games: 1, rating: 51, ratingChange: 1, recent: ['win'] }, goalkeeper: { games: 0 },
+      history: [{ matchId: 1, date: '2027-01-05', before: 50, after: 51 }] };
+    await route.fulfill({ json: { ...data, players: [player], pairs: [], matches: [], trophiesPublic: false } });
+  });
+  await page.route('**/assets/rating-chart-*.js', route => route.fulfill({ status: 404, body: '' }));
+  const failed = page.waitForResponse(response => response.url().includes('/rating-chart-') && response.status() === 404);
+  await page.goto(publicUrl + '/jogadores?atleta=1&temporada=2027');
+  await failed;
+  await expect.soft(page.getByText(/Não foi possível carregar o gráfico/)).toBeVisible({ timeout: 2000 });
+  await expect(page.getByRole('heading', { name: 'Histórico de partidas e rating' })).toBeVisible();
+  await expect(page.getByText('Rating 50,00 → 51,00')).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: 'Início' }).click();
+  await expect(page).toHaveURL(publicUrl + '/');
+});
+
+test('mostra as posições originais após mudança de preferência', async ({ page }) => {
+  await page.route('**/api/public/season*', async route => {
+    const data = await (await route.fetch()).json();
+    const players = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, name: 'Atleta ' + (i + 1), positions: ['goleiro'] }));
+    const team = (players: number[]) => ({ players, mode: 'rotation', keeper: null });
+    const composition = { format: 4, A: { ...team([1, 2, 3, 4]), positions: { 2: 'ala' } }, B: team([5, 6, 7, 8]) };
+    const force = { total: 47.5, line: 50, keeper: 40, complete: true };
+    const lineup = { date: '2027-01-12', model: data.model, composition, strength: { A: force, B: force, difference: 0 },
+      preferences: { 1: ['pivô'] } };
+    const originalLineup = { ...lineup, date: '2027-01-05', preferences: { 1: ['fixo', 'ala'], 2: ['fixo'], 3: [] } };
+    const matches = [{ id: 1, date: lineup.date, status: 'confirmed', originalDate: originalLineup.date, lineup, originalLineup }];
+    await route.fulfill({ json: { ...data, players, matches } });
+  });
+  await page.goto(publicUrl + '/escalacao?temporada=2027');
+  await page.getByText(/Escalação original de/).click();
+  const original = page.locator('details').filter({ hasText: 'Escalação original de' });
+  await expect(original.locator('.public-marker').first()).toHaveText('Atleta 1 (fixo / ala)');
+  await expect(original.locator('.public-marker').nth(1)).toHaveText('Atleta 2 (ala)');
+  await expect(original.locator('.public-marker').nth(2)).toHaveText('Atleta 3 (Linha)');
+  await expect(page.locator('.public-marker').first()).toHaveText('Atleta 1 (pivô)');
+});
+
 test('navegação pública, rota direta e troféus ocultos', async ({ page }) => {
   await page.goto(publicUrl);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('O futebol é amador. A resenha é profissional.');

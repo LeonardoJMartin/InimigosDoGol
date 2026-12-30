@@ -190,6 +190,7 @@ export function StrengthPanel({ preview, teamNames = defaultTeamNames, withoutTe
   const weights = preview?.model.weights ?? { line: .75, goalkeeper: .25 };
   const references = preview?.model.keeperReferences ?? { hired: 70, fixed: 50, rotation: 40 };
   return <section className="strength-panel" aria-live="polite">
+    {preview?.sizeWarning && <p className="form-error">{preview.sizeWarning}</p>}
     {withoutTeam > 0 && <p className="text-sm font-semibold">Escalação incompleta. {withoutTeam} {withoutTeam === 1 ? 'jogador sem time' : 'jogadores sem time'}.
       {' '}Distribua todos para confirmar ou salve a preparação.</p>}
     <div className="row strength-row">{sides.map((side) => <div key={side}><small>Força - {teamNames[side]}</small><strong>{formatRating(strength?.[side].total)}</strong>

@@ -15,16 +15,22 @@ const matchDate = z.iso.date().refine((value) => Number(value.slice(0, 4)) >= 20
 export const matchRevision = z.number().int().nonnegative();
 export const countChangeSchema = z.object({ actionId: z.uuid(), revision: matchRevision, liveRevision: matchRevision, side, player: id,
   field: z.enum(['goals', 'assists', 'ownGoals']), delta: z.union([z.literal(1), z.literal(-1)]) }).strict();
-const resultSchema = z.object({
+const participant = z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']) }).strict();
+const storedResultSchema = z.object({
   teamNames: z.object({ A: z.string().trim().max(60), B: z.string().trim().max(60) }).strict().optional(),
   composition: compositionSchema,
-  participants: z.array(z.object({ player: id, sides: z.array(side).min(1).max(2), reference: side, role: z.enum(['line', 'keeper']).default('line') }).strict()).max(100),
+  participants: z.array(participant).max(100),
   score: z.object({ A: z.number().int().min(0).max(200), B: z.number().int().min(0).max(200) }).strict(),
   counts: countsSchema.optional(),
   liveSource: z.object({ date: matchDate, counts: countsSchema, liveRevision: matchRevision.optional() }).strict().optional(),
   goals: z.array(z.object({ side, author: draftId, assist: id.nullable(), own: z.boolean(), concededBy: id.nullable() }).strict()).max(400),
-  keepers: z.array(z.object({ player: draftId, side, full: z.boolean(), minutes: z.number().int().min(1).max(60).nullable() }).strict()).max(200).default([]),
+  keepers: z.array(z.object({ player: draftId, side, full: z.boolean(), minutes: z.number().int().min(1).max(60).nullable() }).strict()).max(200),
 }).strict();
+// Só a entrada do formulário pode omitir campos que a finalização preenche.
+const resultSchema = storedResultSchema.extend({
+  participants: z.array(participant.extend({ role: participant.shape.role.default('line') })).max(100),
+  keepers: storedResultSchema.shape.keepers.default([]),
+});
 
 export const playerSchema = z.object({
   name: z.string().trim().min(1).max(150),
@@ -86,6 +92,14 @@ export function validateHiredKeepers(composition: Composition, hired: Set<number
   }
 }
 
+export function effectiveSizeWarning({ format, A, B }: Composition) {
+  const total = new Set([...A.players, ...B.players]).size;
+  const min = 2 * format, max = 2 * (format + 2);
+  if (total < min) return `Participantes efetivos únicos insuficientes para o formato. São ${total} de ${min} necessários.`;
+  if (total > max) return `Participantes efetivos únicos acima do limite do formato. São ${total} para um máximo de ${max}.`;
+  return null;
+}
+
 export function validateComposition(composition: Composition, selected: number[], complete: boolean, effective = false) {
   for (const side of sides) {
     const team = composition[side];
@@ -103,8 +117,10 @@ export function validateComposition(composition: Composition, selected: number[]
   const assigned = [...composition.A.players, ...composition.B.players];
   if (!effective) require(unique(assigned), 'Jogador em dois times planejados.');
   if (complete) require(selected.every((player) => assigned.includes(player)), 'Todos os participantes devem integrar um time.');
-  if (complete && effective) require(new Set(assigned).size >= composition.format * 2, 'Participantes efetivos únicos insuficientes para o formato.');
-  if (complete && effective) require(new Set(assigned).size <= (composition.format + 2) * 2, 'Participantes efetivos únicos acima do limite do formato.');
+  if (complete && effective) {
+    const warning = effectiveSizeWarning(composition);
+    if (warning) throw new DomainError(warning);
+  }
   if (complete && !effective) require(Math.abs(composition.A.players.length - composition.B.players.length) <= 1, 'Distribua o rodízio com diferença máxima de um jogador.');
 }
 
@@ -169,6 +185,12 @@ function validateResult(result: Result, selected: number[]) {
   }
   for (const side of sides) require(result.goals.filter((goal) => goal.side === side).length === result.score[side], 'Placar não corresponde aos eventos do time ' + side);
   return { ...result, keepers };
+}
+
+// O histórico usa as atuações gravadas, inclusive períodos parciais, sem aplicar
+// a função do cadastro atual nem derivar novos papéis durante a restauração.
+export function validateStoredResult(result: unknown, selected: unknown) {
+  validateResult(storedResultSchema.parse(result), ids.parse(selected));
 }
 
 // Somente registros anteriores à simplificação podem conservar períodos parciais.

@@ -58,8 +58,8 @@ export function registerAdminRoutes(app: FastifyInstance, management: Management
   });
   app.post('/api/admin/preview', (request) => {
     const input = previewSchema.parse(request.body);
-    const { strength, model, validMatches, drawAvailable } = management.preview(input.date, input.composition, input.id, input.effective);
-    return { strength, model, validMatches, drawAvailable };
+    const { strength, model, validMatches, drawAvailable, sizeWarning } = management.preview(input.date, input.composition, input.id, input.effective);
+    return { strength, model, validMatches, drawAvailable, sizeWarning };
   });
   app.get('/api/admin/calibration', () => management.calibration());
   app.post('/api/admin/draw', (request) => management.draw(drawSchema.parse(request.body)));

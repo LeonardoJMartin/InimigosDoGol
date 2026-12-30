@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Composition, MatchInput, Result } from '@idg/shared';
 import { openDatabase } from '../src/db/client.js';
 import { Management } from '../src/domain/service.js';
+import { MatchConflict } from '../src/domain/validation.js';
 
 const folder = new URL('../drizzle/', import.meta.url);
 const migration = (tag: string) => readFileSync(new URL(tag + '.sql', folder), 'utf8');
@@ -79,6 +80,29 @@ describe('Atualização de partidas da 0009 até a 0012', () => {
     const saved = management.saveMatch(game(12, moved), later, reviewed.revision);
     expect(saved.openingReview).toBe(false);
     expect(saved.ratings.find(r => r.player === 10)?.openingActiveIds).toEqual(active);
+  });
+
+  it.each(['confirmar', 'substituir'])('impede %s amostras após outra tela transferir uma estreia', (action) => {
+    const first = insert(game(11, debut), 0);
+    database.sqlite.exec("INSERT INTO players(name,nickname,photo,positions,hired,active) VALUES ('Atleta 11','','','[]',0,1)");
+    const later = insert(game(12, { ...debut, B: team([5, 6, 7, 8, 10, 11]) }), 3);
+    database.sqlite.prepare('INSERT INTO opening_cohorts VALUES (?,10,?), (?,11,?)')
+      .run(later, '[1,2,3,4,5,6,7,8,9,10,11]', later, '[1,2,3,4,5,6,7,8,9,10]');
+    const management = upgrade(first);
+    const samples = () => management.match(later).ratings.filter(row => row.openingActiveIds).map(row => row.player).sort((a, b) => a - b);
+    const old = management.match(later);
+    expect(old.openingReview).toBe(true);
+    expect(samples()).toEqual([10, 11]);
+    const next = management.saveMatch(game(13, regular));
+    expect(management.match(later).revision).toBe(old.revision);
+    management.cancelMatch(first, 0, '', []);
+    const updated = management.match(later);
+    expect(samples()).toEqual([9, 10, 11]);
+    const ids = action === 'confirmar' ? null : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    expect(() => management.reviewOpenings(later, old.revision, ids)).toThrow(MatchConflict);
+    expect(management.match(later)).toEqual(updated);
+    expect(management.reviewOpenings(later, updated.revision, ids).openingReview).toBe(false);
+    expect(management.match(next.id).status).toBe('finalized');
   });
 
   it('preserva amostras divergentes já refinalizadas na 0009 até confirmar a lista histórica', () => {

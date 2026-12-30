@@ -71,7 +71,9 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
   const [year, setYear] = useState('');
   const [query, setQuery] = useState('');
   const [showInactive, setShowInactive] = useState(false);
-  const [id, setId] = useState<number | undefined>();
+  // A versão aberta no formulário independe da última leitura da lista.
+  const [saved, setSaved] = useState<Match>();
+  const id = saved?.id;
   const [form, setForm] = useState<MatchForm>(blank);
   const [editSession, setEditSession] = useState(0);
   const [error, setError] = useState('');
@@ -85,9 +87,14 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
       .then(([players, matches, seasons]) => { setPlayers(players); setMatches(matches); setSeasons(seasons); });
   }
   useEffect(() => { void refresh().catch((failure: unknown) => setError(message(failure))); }, []);
-  function reset() { setId(undefined); setForm(blank()); setError(''); setSuccess(''); }
+  function reset() { setSaved(undefined); setForm(blank()); setError(''); setSuccess(''); }
+  function remember(match: Match) {
+    setSaved(match);
+    setMatches(current => current.includes(match) ? current : [...current.filter(entry => entry.id !== match.id), match]
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id));
+  }
   function open(match: Match, drawHistory?: DrawHistory) {
-    setId(match.id); setForm({ ...editable(match), drawHistory }); setEditSession((session) => session + 1); setError(''); setSuccess('');
+    remember(match); setForm({ ...editable(match), drawHistory }); setEditSession((session) => session + 1); setError(''); setSuccess('');
   }
   async function reopen() {
     if (id === undefined || !window.confirm('Reabrir a versão salva e descartar as alterações deste formulário?')) return;
@@ -100,7 +107,6 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
       if (missing.length) throw new Error('Cadastro pendente para #' + missing.join(', #') + '. Reabra a partida salva novamente.');
       setPlayers(roster);
       setSeasons(years);
-      setMatches((current) => current.map((entry) => entry.id === match.id ? match : entry));
       open(match);
     } catch (failure) { setError(message(failure)); }
     finally { setPending(false); }
@@ -156,7 +162,6 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
     setPending(true); setError(''); setSuccess('');
     try {
       const updated = await api<Match>('admin/matches/' + id + '/review-openings', 'POST', { revision: form.revision, activeIds });
-      setMatches(current => current.map(match => match.id === updated.id ? updated : match));
       open(updated);
       setSuccess('Amostras de estreia conferidas.');
       await refresh();
@@ -170,7 +175,7 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
       const updated = await api<Match>('admin/matches/' + match.id + '/reduce-count', 'POST', {
         revision: form.revision, liveRevision: match.liveRevision, actionId: crypto.randomUUID(), side, player, field, delta: -1,
       });
-      setMatches((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+      remember(updated);
       setSuccess('Contador corrigido.' + (form.result ? ' Recarregue o placar no resultado antes de finalizar.' : ''));
     } catch (failure) { setError(message(failure) + ' Confira a partida salva antes de repetir.'); }
     finally { setPending(false); }
@@ -192,10 +197,12 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
           if (counts.length && !window.confirm('Remarcar a partida #' + id + '? O placar ao vivo está em ' + score + '. Os lançamentos e o resultado em preparação serão apagados.')) return;
           input.resetCounts = counts;
         } else {
+          if (latest.date !== form.date) throw new Error('Salve a nova data ou volte à data salva antes de cancelar a partida.');
           const warning = counts.length
             ? 'O placar ao vivo está em ' + score + '. Os lançamentos serão apagados.'
             : latest.status === 'finalized' ? 'O resultado sairá das estatísticas e os ratings serão recalculados.' : '';
-          if (!window.confirm('Cancelar a partida #' + id + '? ' + warning + ' As alterações não salvas serão descartadas.')) return;
+          const date = latest.date.split('-').reverse().join('/');
+          if (!window.confirm('Cancelar a partida #' + id + ' de ' + date + '? ' + warning + ' As alterações não salvas serão descartadas.')) return;
           input.cancelCounts = counts;
         }
       }
@@ -206,14 +213,16 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
           revision: form.revision, cancellation: form.cancellation, cancelCounts: input.cancelCounts, expectedLiveRevision: input.expectedLiveRevision,
         })
         : await api<Match>('admin/matches' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', input);
-      open(match, form.drawHistory); setSuccess('Partida salva. ' + statusLabel[match.status] + '.'); window.dispatchEvent(new Event('live-updated')); await refresh();
+      open(match, form.drawHistory);
+      setSuccess('Partida salva. ' + statusLabel[match.status] + '.');
+      window.dispatchEvent(new Event('live-updated'));
+      await refresh().catch(failure => setError('Falha ao atualizar o histórico. ' + message(failure)));
     } catch (failure) {
       setError(message(failure));
       if (failure instanceof CreationConflict) {
         const existing = await api<Match>('admin/matches/' + failure.matchId).catch(() => null);
         if (existing && existing.requestKey === form.requestKey) {
-          setMatches((current) => [...current.filter((entry) => entry.id !== existing.id), existing]);
-          setId(existing.id);
+          remember(existing);
           if (existing.revision !== 0) {
             setError('A partida #' + existing.id + ' foi alterada após a criação. Suas edições continuam no formulário. Reabra a partida salva antes de gravar.');
             return;
@@ -224,7 +233,6 @@ export function MatchesPage({ lineup = false }: { lineup?: boolean }) {
       }
     } finally { setPending(false); }
   }
-  const saved = matches.find((match) => match.id === id);
   const final = form.status === 'finalized';
   const dateChanged = !!saved && saved.date !== form.date;
   const rescheduling = dateChanged && !final;

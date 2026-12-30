@@ -28,7 +28,8 @@ it('confere índices, JSON e avaliações de cada participante antes da restaura
     const team = (players: number[]) => ({ players, mode: 'rotation' as const, keeper: null });
     const planned = { format: 4 as const, A: team(selected.slice(0, 4)), B: team(selected.slice(4)) };
     service.saveMatch({ date: '2027-01-01', selected, status: 'finalized', cancellation: '', planned,
-      result: { score: { A: 0, B: 0 }, counts: [], goals: [], keepers: [], composition: planned,
+      result: { score: { A: 1, B: 0 }, counts: [{ side: 'A', player: 1, goals: 1, assists: 0, ownGoals: 0 }],
+        goals: [], keepers: [], composition: planned,
         participants: (['A', 'B'] as const).flatMap(side => planned[side].players.map(player =>
           ({ player, role: 'line' as const, reference: side, sides: [side] }))) } });
     const verify = () => verifyDatabase(file, { restore: true, expectedInventory: 'a1-j8-p1' });
@@ -40,6 +41,23 @@ it('confere índices, JSON e avaliações de cada participante antes da restaura
     expect.soft(verify, 'índice obrigatório ausente').toThrow(/Estrutura/);
     sql('CREATE UNIQUE INDEX matches_request_key_unique ON matches(request_key)');
     sql('CREATE TEMP TABLE original AS SELECT result FROM matches');
+    for (const [label, expression] of [
+      ['goleiros ausentes', "json_remove(result, '$.keepers')"],
+      ['contadores em formato de objeto', "json_set(result, '$.counts', json('{}'))"],
+      ['placar divergente dos contadores', "json_set(result, '$.score.A', 9)"],
+      ['placar divergente dos eventos', "json_remove(result, '$.counts')"],
+      ['contador fora do time', "json_set(result, '$.counts[0].player', 8)"],
+    ]) {
+      sql('UPDATE matches SET result = ' + expression);
+      expect.soft(verify, label).toThrow(/resultado/i);
+      sql('UPDATE matches SET result = (SELECT result FROM original)');
+    }
+    // Um período parcial legado com gol contra e atribuição válida continua restaurável.
+    sql(`UPDATE matches SET result = json_set(json_remove(result, '$.counts'),
+      '$.keepers', json('[{"player":5,"side":"B","full":false,"minutes":30}]'),
+      '$.goals', json('[{"side":"A","author":6,"assist":null,"own":true,"concededBy":5}]'))`);
+    expect(verify()).toBe('a1-j8-p1');
+    sql('UPDATE matches SET result = (SELECT result FROM original)');
     sql("UPDATE matches SET result = '{'");
     expect.soft(verify, 'resultado com JSON inválido').toThrow(/JSON/);
     sql('UPDATE matches SET result = (SELECT result FROM original)');

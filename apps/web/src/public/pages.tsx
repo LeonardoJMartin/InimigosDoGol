@@ -2,7 +2,7 @@ import { formatRating } from '../lib/format-rating';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Trophy } from 'lucide-react';
-import type { Composition, HomeSummary, PublicMatch, PublicSeason, PublicPlayer, PublicStatistics, MatchStrength, RatingModel, TeamNames } from '@idg/shared';
+import type { Composition, HomeSummary, PublicLineup, PublicMatch, PublicSeason, PublicPlayer, PublicStatistics, MatchStrength, RatingModel, TeamNames } from '@idg/shared';
 import { Card } from '../components/ui/card';
 import { Home } from '../components/pages';
 import type { NavigationItem } from '../components/shell';
@@ -77,7 +77,9 @@ function PlayerLink({ id, data }: { id: number; data: PublicSeason }) {
   const p = data.players.find((p) => p.id === id);
   return <Link className="public-link" to={playerPath(id, data.season)}>{displayName(p, id)}</Link>;
 }
-function Pitch({ composition, data, teamNames = defaultTeamNames }: { composition: Composition; data: PublicSeason; teamNames?: TeamNames }) {
+function Pitch({ composition, data, preferences, teamNames = defaultTeamNames }: {
+  composition: Composition; data: PublicSeason; preferences?: PublicLineup['preferences']; teamNames?: TeamNames;
+}) {
   return <div className="management-pitch">{sides.map((side) => {
     const team = composition[side];
     const crossed = team.players.filter((id) => composition[side === 'A' ? 'B' : 'A'].players.includes(id));
@@ -85,8 +87,9 @@ function Pitch({ composition, data, teamNames = defaultTeamNames }: { compositio
     return <section key={side} className="pitch-team"><h3>{teamNames[side]}</h3><p>{keeperModeLabels[team.mode]}</p>
       <div className="pitch-markers">{order.map((id, index) => {
         const player = data.players.find((p) => p.id === id);
+        const positions = preferences ? preferences[id] : player?.positions;
         const position = id === team.keeper ? 'Goleiro' : crossed.includes(id) ? 'Troca de time' : index >= composition.format ? 'Reserva' :
-          team.positions?.[id] || player?.positions.join(' / ') || 'Linha';
+          team.positions?.[id] || positions?.join(' / ') || 'Linha';
         return <div className="public-marker" key={id}>
           {player?.photo && <img className="avatar pitch-avatar" src={player.photo} alt="" loading="lazy" referrerPolicy="no-referrer" />}
           <Link className="public-link" to={playerPath(id, data.season)}>{displayName(player, id)}</Link> <small>({position})</small>
@@ -118,19 +121,23 @@ function MatchDates({ match }: { match: PublicMatch }) {
       <p className="muted">Última escalação divulgada para {date(match.lineup.date)}.</p>}
   </>;
 }
+function PublishedTeams({ lineup, data }: { lineup: PublicLineup; data: PublicSeason }) {
+  return <><Pitch composition={lineup.composition} preferences={lineup.preferences} data={data} />
+    <Strength strength={lineup.strength} model={lineup.model} /></>;
+}
 function OriginalLineup({ match, data }: { match: PublicMatch; data: PublicSeason }) {
   const original = match.originalLineup;
   if (!original || JSON.stringify(original) === JSON.stringify(match.lineup)) return null;
   return <details className="info-panel"><summary>Escalação original de {date(original.date)}</summary>
-    <Pitch composition={original.composition} data={data} /><Strength strength={original.strength} model={original.model} /></details>;
+    <PublishedTeams lineup={original} data={data} /></details>;
 }
 function LineupCard({ match, data }: { match: PublicMatch; data: PublicSeason }) {
   return <Card className="management-card"><MatchHeading match={match} /><MatchDates match={match} />
     {match.lineup && match.status === 'confirmed' && <><p>Formato {match.lineup.composition.format} × {match.lineup.composition.format}</p>
-      <Pitch composition={match.lineup.composition} data={data} /><Strength strength={match.lineup.strength} model={match.lineup.model} /></>}
+      <PublishedTeams lineup={match.lineup} data={data} /></>}
     {match.status !== 'confirmed' && <p className="muted">{match.status === 'cancelled' ? 'A partida não será contabilizada.' : 'A escalação atual aguarda confirmação da gestão.'}</p>}
     {match.status !== 'confirmed' && match.lineup && <details className="info-panel"><summary>Última escalação divulgada em {date(match.lineup.date)}</summary>
-      <Pitch composition={match.lineup.composition} data={data} /><Strength strength={match.lineup.strength} model={match.lineup.model} /></details>}
+      <PublishedTeams lineup={match.lineup} data={data} /></details>}
     <OriginalLineup match={match} data={data} />
   </Card>;
 }
@@ -244,8 +251,8 @@ function PublicMatchCard({ match, data }: { match: PublicMatch; data: PublicSeas
           </li>)}</ul> : <p className="muted">Nenhum gol registrado.</p>) : match.played.goals.length ? <ul className="record-list">{match.played.goals.map((goal, index) => <li className="record" key={index}>
             <span>{teamNames[goal.side]} · <PlayerLink id={goal.author} data={data} />{goal.own && ' (gol contra)'}</span>
             {!goal.own && <p>Assistência: {goal.assist === null ? 'Sem assistência' : <PlayerLink id={goal.assist} data={data} />}</p>}</li>)}</ul> : <p className="muted">Nenhum gol registrado.</p>}
-          {match.lineup && <details className="info-panel"><summary>Escalação divulgada em {date(match.lineup.date)}</summary><Pitch composition={match.lineup.composition} data={data} />
-            <Strength strength={match.lineup.strength} model={match.lineup.model} /></details>}
+          {match.lineup && <details className="info-panel"><summary>Escalação divulgada em {date(match.lineup.date)}</summary>
+            <PublishedTeams lineup={match.lineup} data={data} /></details>}
         </>}<OriginalLineup match={match} data={data} />
       </div>
     </>}
