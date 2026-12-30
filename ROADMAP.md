@@ -43,7 +43,7 @@ A revisão das alterações sobre `c15dc6c` identificou quatro falhas na recuper
 | 5 | Calibração e liberação da escalação inteligente | Modelo 1.2.1 em produção. Coleta em 0 de 10 partidas válidas. Calibração e liberação pendentes |
 | 6 | Melhorias e fechamento da temporada | Planejada |
 
-**Produção em 30/12/2026** — Às 12h40 de Brasília, a VPS Oracle passou a executar a [versão `98950d1`](#publicação-das-nove-correções-em-30-de-dezembro-de-2026), com nove correções de restauração, gestão, consulta pública e ativação.
+**Produção em 30/12/2026** — Às 13h41 de Brasília, a VPS Oracle passou a executar a [versão `6b81564`](#publicação-das-oito-correções-em-30-de-dezembro-de-2026), com oito correções de gestão, consulta pública, restauração e publicação.
 
 A coleta começará com a primeira partida da temporada de 2027. A ativação do sorteio inteligente dependerá de pelo menos dez partidas realizadas e finalizadas, 4 × 4 ou 5 × 5, e da validação do algoritmo. Semanas sem jogo e cancelamentos poderão estender o período de coleta.
 
@@ -328,6 +328,16 @@ O [CI nº 35](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/5278
 **QA automatizado aprovado em produção** — As 20 navegações por HTTPS em computador e celular emulado passaram. Os 48 arquivos servidos coincidiram com os do CI. A gestão exigiu login e as rotas permaneceram separadas por domínio. A API respondeu à verificação de saúde. Caddy, MyFinances e o túnel mantiveram os mesmos processos. Após os testes, a API usava 132 MiB de RSS e a VPS tinha 465 MiB de memória disponível e 36 GiB livres em disco.
 
 **QA aprovado em restauração isolada** — A API publicada passou nos testes de login, cadastro repetido sem duplicação, prévia, confirmação, finalização, correção e logout. A edição desatualizada recebeu HTTP 409 e o acesso após logout recebeu HTTP 401. As 100 consultas públicas refletiram o placar e o gol corrigidos. O processo de teste atingiu 161 MiB de RSS. A cópia descartável foi removida e o inventário de produção foi reconferido.
+
+### Publicação das oito correções em 30 de dezembro de 2026
+
+O [CI nº 37](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/52793092493) aprovou o [commit `6b81564`](https://github.com/LeonardoJMartin/InimigosDoGol/commit/6b8156426855ba202dba7685c8a5ba0f64046d45) na tentativa 1. O [registro das oito regressões](docs/regressao-9472c66.md) documenta as reproduções, os 151 testes Vitest, os 46 testes Playwright e os quatro testes de publicação. Os hashes dos quatro ZIPs coincidiram com os do GitHub. A VPS conferiu o manifesto, ensaiou a migração em uma cópia e ativou a nova versão às 16h41 UTC, substituindo `98950d1`.
+
+**Dados e recuperação** — O backup das 16h37 UTC teve o mesmo SHA-256 do backup das 15h41 UTC, já comparado com a cópia externa na publicação anterior. O banco e os arquivos `pre-deploy-20261230T164143Z-6b8156426855ba202dba7685c8a5ba0f64046d45.sqlite` e `daily-20261230T164209Z.sqlite` passaram em `verify-restore` com três administradores, 17 jogadores e nenhuma partida. A comparação das 17 tabelas encontrou uma única mudança, o registro da migração `0013`. O agendamento diário permaneceu ativo após a troca.
+
+**QA aprovado em produção** — O Chromium concluiu 20 navegações por HTTPS em computador e celular emulado. Os 48 arquivos servidos coincidiram com o CI. A gestão exigiu login, os domínios mantiveram as rotas separadas e a API respondeu à verificação de saúde. Caddy, MyFinances e o túnel mantiveram os mesmos processos. O MyFinances respondeu HTTP 403 antes e depois. Após os testes, a API usava 89,4 MiB de RSS e a VPS tinha 456 MiB de memória disponível e 35 GiB livres em disco.
+
+**QA aprovado em restauração isolada** — A API passou nos testes de login, cadastro repetido sem duplicação, prévia, confirmação, finalização, correção e logout. A edição desatualizada recebeu HTTP 409 e o acesso após logout recebeu HTTP 401. As 100 consultas públicas refletiram o placar e o autor corrigidos e preservaram a posição original. A cópia passou em `verify-restore` com os dados sintéticos. O processo atingiu 162,1 MiB de RSS. A cópia foi descartada e o inventário de produção foi reconferido.
 
 ## Etapa 6 — Evolução e fechamento anual
 
