@@ -1,5 +1,7 @@
 # Implantação na VPS Oracle
 
+Antes de publicar correções, confira no PR ou no registro versionado a [evidência de regressão de cada falha](../AGENTS.md) e a aprovação da suíte completa no CI do commit escolhido. Interrompa a publicação se alguma dessas verificações estiver pendente.
+
 Baixe os quatro arquivos originais da mesma execução aprovada do GitHub Actions — `web-public.zip`, `web-admin.zip`, `api-linux-x64.zip` e `release-manifest.zip`. O manifesto identifica o commit, a execução e a tentativa, além dos hashes SHA-256 dos outros três ZIPs. Confira a execução indicada com a aprovada. A verificação pressupõe que o manifesto veio do CI confiável. Recompactar os pacotes altera os hashes.
 
 ## 1. Levantamento prévio

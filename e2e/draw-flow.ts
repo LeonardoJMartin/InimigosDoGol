@@ -139,6 +139,16 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   const unavailable = page.getByRole('button', { name: 'Sorteio inteligente indisponível' });
   await expect(totals).toHaveCount(6);
   await expect(totals.filter({ hasText: 'Indisponível' })).toHaveCount(0);
+  // Parta de uma prévia já exibida. Uma nova consulta válida limparia os valores
+  // e esconderia a regressão ao apagar a data.
+  for (const invalid of ['', '2026-12-31']) {
+    await date.fill(invalid);
+    await expect(totals.filter({ hasText: 'Indisponível' })).toHaveCount(6);
+    await expect(unavailable).toBeDisabled();
+    await date.fill(year + '-02-01');
+    await expect(page.getByRole('button', { name: 'Gerar escalação' })).toBeEnabled();
+    await expect(totals.filter({ hasText: 'Indisponível' })).toHaveCount(0);
+  }
   let resume!: () => void;
   const paused = new Promise<void>(resolve => { resume = resolve; });
   await page.route('**/api/admin/preview', async route => {
@@ -151,9 +161,6 @@ export async function exerciseDraw(page: Page, info: TestInfo) {
   await pendingPreview;
   await date.fill('');
   resume();
-  await expect(totals.filter({ hasText: 'Indisponível' })).toHaveCount(6);
-  await expect(unavailable).toBeDisabled();
-  await date.fill('2026-12-31');
   await expect(totals.filter({ hasText: 'Indisponível' })).toHaveCount(6);
   await expect(unavailable).toBeDisabled();
   await date.fill(year + '-02-01');

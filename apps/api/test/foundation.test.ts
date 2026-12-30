@@ -9,19 +9,35 @@ import { applyMigrations } from '../src/db/migrations.js';
 import { settings } from '../src/db/schema.js';
 
 describe('Fundação do SQLite', () => {
-  it('exige o banco provisionado antes de iniciar ou migrar em produção', async () => {
+  it.each(['ausente', 'vazio', 'sem administrador'])('recusa banco %s em produção', (state) => {
+    const directory = mkdtempSync(join(tmpdir(), 'idg-operational-'));
+    const path = join(directory, 'production.sqlite');
+    let unexpected: ReturnType<typeof openDatabase> | undefined;
+    try {
+      if (state === 'vazio') writeFileSync(path, '');
+      if (state === 'sem administrador') {
+        const setup = openDatabase(path, false);
+        try { applyMigrations(setup); } finally { setup.sqlite.close(); }
+      }
+      const attempt = () => { unexpected = openDatabase(path, true); };
+      if (state === 'sem administrador') expect(attempt).toThrow(/administrativa/);
+      else expect(attempt).toThrow();
+      if (state === 'ausente') expect(existsSync(path)).toBe(false);
+      if (state === 'vazio') expect(readFileSync(path)).toHaveLength(0);
+    } finally {
+      // Uma regressão pode abrir o arquivo. Libere-o antes da limpeza no Windows.
+      unexpected?.sqlite.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('sinaliza a perda do administrador na verificação de saúde em produção', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'idg-operational-'));
     const path = join(directory, 'production.sqlite');
     try {
-      expect(() => openDatabase(path, true)).toThrow();
-      expect(existsSync(path)).toBe(false);
-      writeFileSync(path, '');
-      expect(() => openDatabase(path, true)).toThrow();
-      expect(readFileSync(path)).toHaveLength(0);
       const setup = openDatabase(path, false);
       try {
         applyMigrations(setup);
-        expect(() => openDatabase(path, true)).toThrow(/administrativa/);
         await provisionAdmin(setup, { origin: 'https://gestao.example.test', secret: 'test-only-administrator-secret-1234',
           trustedOrigins: [] }, 'qa@example.test', 'test-only-password', 'QA');
       } finally { setup.sqlite.close(); }
@@ -127,7 +143,7 @@ describe('API Fastify', () => {
       ] as const) {
         const res = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email',
           headers: { host: '127.0.0.1:5174', 'content-type': type }, payload });
-        expect(res.statusCode).toBe(expected);
+        expect.soft(res.statusCode, type + ' HTTP ' + expected).toBe(expected);
         expect(res.json()).toEqual({ message: expect.any(String) });
       }
       const internal = await app.inject('/erro-interno');

@@ -37,17 +37,20 @@ it('confere índices, JSON e avaliações de cada participante antes da restaura
     expect(seasonData(service).players.every(p => p.history.length === 1)).toBe(true);
     const sql = (statement: string) => database.sqlite.exec(statement);
     sql('DROP INDEX matches_request_key_unique');
-    expect(verify).toThrow(/Estrutura/);
+    expect.soft(verify, 'índice obrigatório ausente').toThrow(/Estrutura/);
     sql('CREATE UNIQUE INDEX matches_request_key_unique ON matches(request_key)');
     sql('CREATE TEMP TABLE original AS SELECT result FROM matches');
     sql("UPDATE matches SET result = '{'");
-    expect(verify).toThrow(/JSON/);
+    expect.soft(verify, 'resultado com JSON inválido').toThrow(/JSON/);
     sql('UPDATE matches SET result = (SELECT result FROM original)');
     sql("UPDATE rating_history SET snapshot = json_set(snapshot, '$.player', 2) WHERE player_id = 1");
-    expect(verify).toThrow(/avaliações/);
+    expect.soft(verify, 'avaliação atribuída a outro jogador').toThrow(/avaliações/);
     sql('DELETE FROM rating_history');
-    expect(verify).toThrow(/avaliações/);
-    expect(() => openDatabase(file, true)).toThrow(/avaliações/);
+    expect.soft(verify, 'histórico de avaliações ausente').toThrow(/avaliações/);
+    let unexpected: ReturnType<typeof openDatabase> | undefined;
+    try {
+      expect(() => { unexpected = openDatabase(file, true); }).toThrow(/avaliações/);
+    } finally { unexpected?.sqlite.close(); }
   } finally {
     database.sqlite.close();
     rmSync(directory, { recursive: true, force: true });
