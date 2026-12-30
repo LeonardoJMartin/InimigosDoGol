@@ -309,6 +309,16 @@ O [CI nº 29](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/5268
 
 **QA em restauração isolada** — A API publicada passou nos testes de login, logout, invalidação de sessão, cadastro sem duplicação, prévia de escalação, finalização, correção e consulta pública do resultado. Uma edição com revisão desatualizada recebeu HTTP 409. A cópia descartável foi removida e o inventário de produção foi verificado novamente.
 
+### Publicação das seis correções em 30 de dezembro de 2026
+
+O [CI nº 32](https://github.com/LeonardoJMartin/InimigosDoGol/actions/runs/52761269375) aprovou o [commit `691ac97`](https://github.com/LeonardoJMartin/InimigosDoGol/commit/691ac9729b2ef7d7b681e6c0694dbf64661d8b62) após a [reprodução das seis falhas](docs/regressao-bb66937.md). A VPS Oracle substituiu `65f7279` às 13h44 UTC. Os quatro ZIPs coincidiram com os hashes do GitHub. O manifesto da tentativa 1 identificou os três pacotes instalados. A migração passou primeiro em uma cópia isolada.
+
+**Dados e recuperação** — O banco e os backups `pre-deploy-20261230T134426Z-691ac9729b2ef7d7b681e6c0694dbf64661d8b62.sqlite` e `daily-20261230T134502Z.sqlite` passaram em `verify-restore` com três administradores, 17 jogadores e nenhuma partida. As 17 tabelas das duas cópias coincidiram. O timer diário voltou a ficar ativo. A cópia externa anterior à troca passou na verificação de integridade após descriptografia. A confirmação manual no painel ficou inalterada.
+
+**QA automatizado em produção** — Passaram 20 navegações por HTTPS em computador e celular emulado, a separação dos domínios e a comparação dos 48 arquivos servidos com os pacotes do CI. As rotas da gestão exigiram login. Caddy, MyFinances e o túnel mantiveram os mesmos processos. Após os testes, a API usava 103 MiB de RSS e a VPS tinha 460 MiB de memória disponível e 33 GiB livres em disco.
+
+**QA em restauração isolada** — A API publicada passou em login, repetição do cadastro sem duplicação, prévia, confirmação da escalação, finalização, correção e logout. A edição desatualizada recebeu HTTP 409 e a sessão encerrada recebeu HTTP 401. Em 100 consultas públicas, o placar corrigido e a posição original coincidiram com os valores esperados. O processo de teste atingiu 180,4 MiB de RSS. A cópia foi removida e a saúde e o inventário de produção foram reconferidos.
+
 ## Etapa 6 — Evolução e fechamento anual
 
 - [ ] Acompanhar o equilíbrio das partidas e revisar a qualidade das sugestões ao longo da temporada.
